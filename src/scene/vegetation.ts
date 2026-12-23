@@ -21,8 +21,8 @@ const TALLEST = 1.5;
 const BARK: Rgb = [0.42, 0.32, 0.23];
 
 /** Distancia hasta la que se ven árboles completos, y hasta la que aparece el sotobosque. */
-const FULL_RANGE = 36;
-const UNDERGROWTH_RANGE = 20;
+const FULL_RANGE = 22;
+const UNDERGROWTH_RANGE = 14;
 
 const enum Plant {
   Grass,
@@ -38,7 +38,7 @@ interface Batch {
 }
 const EMPTY: Batch = { matrices: new Float32Array(0), colors: new Float32Array(0), thirst: new Float32Array(0) };
 /** Cuánto cambia el follaje con la estación, en el orden de `Biome`. */
-const THIRST = [0, 0.3, 0.7, 1, 0.75, 0.06, 0.4, 0.05, 0.3, 0];
+const THIRST = [0, 0.3, 0.7, 1, 0.75, 0.06, 0.4, 0.05, 0.3, 0, 0, 0];
 /** Escalones de la transición: recolorear en cada fotograma sería un derroche. */
 const SEASON_STEPS = 12;
 
@@ -213,7 +213,7 @@ export class Vegetation {
       const growth = GROWTH[island.biome[i]];
       const a = ground.base(x | 0, y | 0);
       const steep = Math.abs(ground.base((x | 0) + 1, y | 0) - a) + Math.abs(ground.base(x | 0, (y | 0) + 1) - a) > 0.42;
-      const rocks = growth.rock + (steep ? 0.12 : 0);
+      const rocks = growth.rock + (steep ? 0.05 : 0);
       let kind: Plant;
       if (roll < rocks) kind = Plant.Rock;
       else if (steep) continue;
@@ -252,6 +252,8 @@ const GROWTH: readonly Growth[] = [
   growth(0.3, 0.3, 0.02, [0.22, 0.42, 0.24]),
   growth(0.06, 0.01, 0.1, [0.5, 0.52, 0.38]),
   growth(0, 0, 0.03, [1, 1, 1]),
+  growth(0.25, 0.3, 0, [0.26, 0.42, 0.2]),
+  growth(0, 0.004, 0.14, [0.45, 0.45, 0.35]),
 ];
 const mul = (c: Rgb, f: number): Rgb => [c[0] * f, c[1] * f, c[2] * f];
 

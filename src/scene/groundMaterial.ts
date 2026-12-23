@@ -106,7 +106,7 @@ ${SAMPLERS.map((s) => `uniform sampler2D ${s};`).join('\n')}
         // El borde ocupa siempre un píxel, y de lejos el cauce se ensancha para no perderse.
         float px = length(fwidth(cell)) * 0.7;
         float above = vPositionW.y - coastState.x;
-        float shore = smoothstep(0.0, 0.05, above);
+        float shore = smoothstep(0.0, 0.015, above);
         float channel = (1.0 - smoothstep(-px, px, bank - px * 0.4)) * shore;
         // En la seca los torrentes desaparecen y los permanentes encogen: queda el lecho a la vista.
         float regime = smoothstep(0.35, 0.65, texture2D(riverRegime, fieldUv).r);

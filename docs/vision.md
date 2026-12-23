@@ -41,7 +41,7 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 | Mareas y arrecife | Descubren bajíos; el coral cierra el paso | Cuándo y por dónde desembarcar, pescar o zarpar | Simulado y visible; aún no afecta a ninguna partida |
 | Tala | Laderas que se erosionan, laguna turbia | Madera hoy o pesca mañana | Idea |
 | Años secos y ciclones | Cambia la lluvia | Cuánta reserva guardar | Idea |
-| Volcán | Temblores, humo, lava que desvía ríos; años después, suelo muy fértil | Cuánto arriesgar viviendo cerca | Idea; la última, porque cambia el relieve y obliga a recalcular los ríos |
+| Volcán (ya da forma a la isla; erupciones, **[A]** como evento remoto) | Temblores, humo, lava que desvía ríos; años después, suelo muy fértil | Cuánto arriesgar viviendo cerca | Idea; la última, porque cambia el relieve y obliga a recalcular los ríos |
 
 ## Verticales
 
@@ -89,7 +89,7 @@ Lo que se ve y se toca (`src/scene`, interfaz): gráficos, cámara, movimiento, 
 Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests y cómo se trabaja en el repo.
 
 - Medir la fluidez en un móvil y en el zoom máximo. Dato conocido: 120 FPS en el ordenador de Álvaro a media distancia, antes de estaciones y mareas.
-- Probar gestos táctiles y Safari, que no se han comprobado en dispositivos reales.
+- Probar los gestos táctiles y Safari en dispositivos reales: solo se han simulado.
 - Guardar y compartir partidas **[P]**.
 
 ## Preguntas abiertas
