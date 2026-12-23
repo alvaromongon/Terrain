@@ -209,7 +209,7 @@ export function createGroundMaterial(island: Island, season: SeasonState, scene:
 }
 
 /** Ruido que se repite sin costuras: RG relieve, B grano. */
-function detailTexture(scene: Scene): RawTexture {
+export function detailTexture(scene: Scene): RawTexture {
   const n = 256;
   const h = new Float32Array(n * n);
   let weight = 0;
