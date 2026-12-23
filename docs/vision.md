@@ -25,7 +25,10 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 - **[OK]** La malla base (`Island`) manda en las reglas. El detalle cercano es solo visual: acercarse nunca cambia la partida.
 - **[OK]** La altura 0 es la pleamar, así que las mareas nunca invaden la tierra.
 - **[P]** La isla generada no se modifica. Lo que cambia en la partida (niebla, talas, edificios, lava) irá en capas de estado aparte; guardar una partida será la semilla más esas capas.
-- **[P]** Por turnos, y cada turno una estación. El original era en tiempo real.
+- **[OK]** Por turnos, con dos ritmos: en el mar cada turno es una marea; con el campamento fundado, una estación. El original era en tiempo real.
+- **[OK]** Movimiento libre con un clic, sin rejilla a la vista; las reglas usan las celdas de la malla base.
+- **[OK]** Partida de 45 a 60 minutos, con unos 5 de llegada. Es una estimación hasta que se juegue.
+- **[A]** El flujo del juego se cambiará tantas veces como haga falta. Las specs se escriben para poder cambiarlas.
 - **[P]** El visor actual se mantiene como modo libre, para enseñar el generador sin jugar.
 
 ## Regla de diseño para cada fenómeno
@@ -38,7 +41,7 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 | Mareas y arrecife | Descubren bajíos; el coral cierra el paso | Cuándo y por dónde desembarcar, pescar o zarpar | Simulado y visible; aún no afecta a ninguna partida |
 | Tala | Laderas que se erosionan, laguna turbia | Madera hoy o pesca mañana | Idea |
 | Años secos y ciclones | Cambia la lluvia | Cuánta reserva guardar | Idea |
-| Volcán | Temblores, humo, lava que desvía ríos; años después, suelo muy fértil | Cuánto arriesgar viviendo cerca | Idea; la última, porque cambia el relieve y obliga a recalcular los ríos |
+| Volcán (ya da forma a la isla; erupciones, **[A]** como evento remoto) | Temblores, humo, lava que desvía ríos; años después, suelo muy fértil | Cuánto arriesgar viviendo cerca | Idea; la última, porque cambia el relieve y obliga a recalcular los ríos |
 
 ## Verticales
 
@@ -46,9 +49,7 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 
 Reglas, turnos, tribu, economía y final de partida.
 
-- **Llegada [P]**: la canoa aparece en mar abierto y se mueve con un clic; busca ruta sola, y el coral o la bajamar le cierran el paso. Desembarcar funda el campamento.
-- **Exploración [P]**: niebla. Desde el mar solo se distinguen la costa cercana y las cumbres; un explorador descubre el interior.
-- **Turnos [P]**: hacen avanzar marea y estación, que dejan de ser botones.
+- **La llegada** (canoa, niebla, exploración, campamento y turnos): [spec](https://github.com/alvaromongon/Terrain/issues/2).
 - **Tribu [P]**: unas 20 personas y algunas semillas al llegar.
 - **El terreno decide [P]**: el lado húmedo da comida, el seco piedra, los ríos marcan dónde asentarse. Las crecidas dejan suelo fértil.
 - **Edificios [P]**: partir de los cuatro del original.
@@ -88,19 +89,23 @@ Lo que se ve y se toca (`src/scene`, interfaz): gráficos, cámara, movimiento, 
 Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests y cómo se trabaja en el repo.
 
 - Medir la fluidez en un móvil y en el zoom máximo. Dato conocido: 120 FPS en el ordenador de Álvaro a media distancia, antes de estaciones y mareas.
-- Probar gestos táctiles y Safari, que no se han comprobado en dispositivos reales.
+- Probar los gestos táctiles y Safari en dispositivos reales: solo se han simulado.
 - Guardar y compartir partidas **[P]**.
 
 ## Preguntas abiertas
 
-1. ¿Turnos por estación, o marea y estación a ritmos distintos? Una estación tiene muchas mareas: quizá dos escalas, una para moverse y otra para construir.
-2. ¿Casillas visibles o movimiento libre? La celda mide unos 80 m y la isla unos 500 km².
-3. ¿Se gana solo con la gran canoa, o hay más finales? ¿Cómo se pierde?
-4. ¿Cuánto dura una partida: veinte minutos o varias tardes?
-5. ¿La siguiente isla continúa la partida (archipiélago) o es el final?
-6. ¿Los edificios se mantienen o se adaptan a la Polinesia? El tipi no lo es.
+1. ¿Se gana solo con la gran canoa, o hay más finales? ¿Cómo se pierde?
+2. ¿La siguiente isla continúa la partida (archipiélago) o es el final?
+3. ¿Los edificios se mantienen o se adaptan a la Polinesia? El tipi no lo es.
 
-## Orden previsto
+## Dos líneas en paralelo
+
+**[A]** El juego no sustituye al mapa: se avanza en los dos.
+
+- **Mapa** (verticales Mundo, Vista y Plataforma): controles, gráficos, capas y rendimiento se siguen afinando por iteraciones cortas, probando y corrigiendo sobre la marcha. No necesita una spec por cada ajuste.
+- **Juego**: por specs que se prueban jugando y se corrigen.
+
+## Orden previsto del juego
 
 1. Canoa, niebla y turnos: el primer momento jugable.
 2. Tribu: población, comida, madera y edificios.

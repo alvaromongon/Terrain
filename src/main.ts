@@ -157,7 +157,8 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-turn]')
 // Un clic sin arrastre consulta el terreno.
 let down = { x: 0, y: 0 };
 canvas.addEventListener('pointerdown', (e) => {
-  down = { x: e.clientX, y: e.clientY };
+  // Con dos dedos no hay clic que valga.
+  down = e.isPrimary ? { x: e.clientX, y: e.clientY } : { x: -Infinity, y: 0 };
   info.hidden = true;
 });
 canvas.addEventListener('wheel', () => (info.hidden = true), { passive: true });
@@ -184,8 +185,8 @@ canvas.addEventListener('keydown', (e) => {
 });
 setInterval(() => {
   if (meter.hidden || !view) return;
-  const { fps, triangles, drawCalls } = view.stats();
-  meter.textContent = `${Math.round(fps)} FPS · ${Math.round(triangles / 1000)} mil triángulos · ${drawCalls} mallas`;
+  const { fps, triangles, drawCalls, ratio } = view.stats();
+  meter.textContent = `${Math.round(fps)} FPS · ${Math.round(triangles / 1000)} mil triángulos · ${drawCalls} mallas · ${ratio.toLocaleString('es', { maximumFractionDigits: 2 })} px`;
 }, 500);
 
 try {

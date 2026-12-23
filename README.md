@@ -19,14 +19,15 @@ npm run dev
 | `npm test` | Tests del generador |
 | `npm run build` | Comprueba tipos y genera el sitio estático en `dist/` |
 
-**Controles:** arrastrar o WASD para moverse, botón derecho o Q/E para girar, rueda o pellizco para acercar, clic para consultar el terreno.
+**Controles:** arrastrar o WASD para moverse, botón derecho o Q/E para girar, rueda o pellizco para acercar, clic para consultar el terreno. Con los dedos: uno desplaza; dos acercan, giran o, deslizando ambos en vertical, inclinan la vista.
 
 ## Cómo se genera una isla
 
-1. **Forma y levantamiento** (`src/gen/island.ts`): ruido de gradiente deformado, a media resolución.
+1. **Forma y levantamiento** (`src/gen/island.ts`): ruido de gradiente deformado, a media resolución, más el escudo de uno a tres volcanes (`src/gen/volcanoes.ts`). El más joven está activo y conserva el cono, el cráter y la lava; los demás son calderas gastadas.
 2. **Erosión fluvial** (`src/gen/hydrology.ts`): en cada paso se calcula el drenaje con *priority-flood* y el agua excava los valles (*stream power*). Garantiza que todo río baja hasta el mar.
-3. **Clima**: el viento húmedo entra por el oeste y descarga al subir las montañas. El este queda seco.
-4. **Biomas, ríos, vegetación y color del suelo**, con sombras del relieve precalculadas.
+3. **Relieve habitable**: las tierras bajas se aplanan y las pendientes quedan para lo alto, sin cambiar qué celda está por encima de cuál, así que los ríos siguen valiendo.
+4. **Clima**: el viento húmedo entra por el oeste y descarga al subir las montañas. El este queda seco.
+5. **Biomas, ríos, vegetación y color del suelo**, con sombras del relieve precalculadas.
 
 La generación corre en un Web Worker y no depende de Babylon.js, que solo se usa en `src/scene`. En `src/gen` no se usan `Math.sin`, `Math.pow` y similares: su resultado puede variar entre navegadores y romper la reproducibilidad.
 
@@ -41,6 +42,8 @@ La isla se divide en bloques de 32×32 celdas (`src/scene/chunks.ts`) y cada uno
 | Cerca | Hasta 20 m, con relieve fino | Hierba, arbustos y rocas | Sin nombres |
 
 El detalle cercano se calcula al acercarse, en el worker y a partir de la semilla. Es **solo visual**: las reglas del juego usan siempre la malla base (`Island`).
+
+Solo se dibuja la vegetación que queda a la vista. Si el equipo baja de 40 FPS se reduce la resolución, y se recupera cuando va sobrado (`src/scene/quality.ts`).
 
 Para medir el rendimiento, pulsa `F` sobre el mapa o añade `?fps` a la dirección, antes de `#`.
 

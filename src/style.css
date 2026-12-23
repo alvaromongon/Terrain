@@ -93,7 +93,7 @@ button:disabled { opacity: .55; cursor: default; }
   #panel { top: calc(max(20px, env(safe-area-inset-top)) + 64px); left: 12px; right: 12px; max-height: calc(100dvh - 240px); }
   #panel:not([open]) { right: auto; }
   #help { display: none; }
-  #meter { top: auto; right: auto; left: 12px; bottom: calc(max(24px, env(safe-area-inset-bottom)) + 124px); }
+  #meter { top: auto; right: auto; left: 12px; bottom: calc(max(24px, env(safe-area-inset-bottom)) + 184px); }
   #controls { left: 12px; right: 12px; flex-wrap: wrap; padding: 8px; }
   #controls label { display: none; }
   #controls input { flex: 1 1 60%; width: auto; }

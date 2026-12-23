@@ -19,7 +19,7 @@ export const LEVELS: readonly Level[] = [
   { density: 0.5, range: Infinity },
   { density: 1, range: 95 },
   { density: 2, range: 32 },
-  { density: 4, range: 11 },
+  { density: 4, range: 7 },
 ];
 const BASE_LEVELS = 2;
 /** Margen para no alternar entre dos niveles al moverse justo en el límite. */

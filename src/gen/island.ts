@@ -2,6 +2,7 @@ import { BIOMES, Biome, classify, type RainBands } from './biomes';
 import { accumulate, buildRiverField, computeDrainage, erode, riverDistance, traceRivers, type River } from './hydrology';
 import { buildSeaFloor, findLandings } from './sea';
 import { floodRisk, markPermanent } from './seasons';
+import { ashAt, carveCrater, coneHeight, placeVolcanoes, shieldUplift, type Volcano } from './volcanoes';
 import { createNoise, createRng, fbm, hash2, unitVector } from './random';
 
 export interface Island {
@@ -10,6 +11,8 @@ export interface Island {
   size: number;
   /** Altura: <= 0 mar, (0, 1] tierra. */
   height: Float32Array;
+  /** Volcanes de los que nació la isla, del más joven al más viejo. */
+  volcanoes: Volcano[];
   /** Lluvia relativa. */
   rain: Float32Array;
   biome: Uint8Array;
@@ -46,11 +49,13 @@ export const TREE_STRIDE = 5;
 
 /** Dirección hacia el sol: x este, y sur (como la malla), z arriba. Compartida con la escena. */
 export const SUN: readonly [number, number, number] = [-0.56, -0.5, 0.66];
-/** Altura de la cumbre en unidades de lado de mapa. */
-export const PEAK = 0.09;
+/** Altura de la cumbre en unidades de lado de mapa: 2.400 m sobre 40 km, exagerada un 10 %. */
+export const PEAK = 0.066;
+/** Cuánto relieve bajo queda tras aplanar: 1 deja el de la erosión, 0 lo aplasta contra la costa. */
+const LOWLAND = 0.48;
 
 export function generateIsland(seed: number, size = 512): Island {
-  const height = buildHeight(seed, size);
+  const { height, volcanoes } = buildHeight(seed, size);
   const rain = buildRain(height, size);
 
   const net = computeDrainage(height, size, seed);
@@ -64,7 +69,7 @@ export function generateIsland(seed: number, size = 512): Island {
   const bands: RainBands = { arid: at(0.18), dry: at(0.42), wet: at(0.7) };
 
   const biome = new Uint8Array(size * size);
-  for (let i = 0; i < biome.length; i++) biome[i] = classify(height[i], rain[i], bands);
+  for (let i = 0; i < biome.length; i++) biome[i] = classify(height[i], rain[i], bands, ashAt(volcanoes, (i % size) / size, ((i / size) | 0) / size));
 
   const rivers = traceRivers(flow, net, size, 0.03);
   markPermanent(rivers, rain, net);
@@ -74,11 +79,11 @@ export function generateIsland(seed: number, size = 512): Island {
   const { distance: riverField, regime: riverRegime } = buildRiverField(rivers, size);
   const trees = plantTrees(seed, height, biome, riverField, size);
   const colorSize = size * 2;
-  const color = paintGround(seed, height, rain, reef, bands, size, colorSize);
-  return { seed, size, height, rain, biome, flow, receiver: net.receiver, rivers, riverField, riverRegime, flood, reef, swell, landing, trees, color, colorSize };
+  const color = paintGround(seed, height, rain, reef, volcanoes, bands, size, colorSize);
+  return { seed, size, height, volcanoes, rain, biome, flow, receiver: net.receiver, rivers, riverField, riverRegime, flood, reef, swell, landing, trees, color, colorSize };
 }
 
-function buildHeight(seed: number, size: number): Float32Array {
+function buildHeight(seed: number, size: number): { height: Float32Array; volcanoes: Volcano[] } {
   const noiseA = createNoise(seed);
   const noiseB = createNoise(seed + 7);
   const [c, s] = unitVector(createRng(seed + 3));
@@ -86,6 +91,7 @@ function buildHeight(seed: number, size: number): Float32Array {
 
   // 1. Forma y levantamiento tectónico a media resolución.
   const h = new Float32Array(half * half);
+  const shapes = new Float32Array(half * half);
   const up = new Float32Array(half * half);
   for (let y = 0; y < half; y++) {
     for (let x = 0; x < half; x++) {
@@ -101,13 +107,31 @@ function buildHeight(seed: number, size: number): Float32Array {
       const shape = 0.72 - Math.sqrt(a * a + b * b) + 0.32 * fbm(noiseA, u * 3 + 3, v * 3, 5) - rim * 1.5;
       const border = Math.min(x, y, half - 1 - x, half - 1 - y) < 3;
       h[i] = border ? Math.min(-0.05, shape * 0.15) : shape * 0.15;
-      if (shape > 0) {
-        const ridge = 1 - Math.abs(fbm(noiseA, u * 1.7 + 50, v * 1.7, 3)) * 2.2;
-        up[i] = Math.min(1, shape * 3) * (0.22 + 1.2 * ridge * ridge);
-      }
+      shapes[i] = border ? -1 : shape;
     }
   }
-  erode(h, up, half, { iterations: 45, erodibility: 0.09, uplift: 0.02, diffusion: 0.05, salt: seed });
+  const volcanoes = placeVolcanoes(seed, shapes, half);
+  for (let y = 0; y < half; y++) {
+    for (let x = 0; x < half; x++) {
+      const i = y * half + x;
+      if (shapes[i] <= 0) continue;
+      const u = (x / half) * 2 - 1;
+      const v = (y / half) * 2 - 1;
+      const ridge = 1 - Math.abs(fbm(noiseA, u * 1.7 + 50, v * 1.7, 3)) * 2.2;
+      up[i] = Math.min(1, shapes[i] * 3) * (0.14 + 0.75 * ridge * ridge + shieldUplift(volcanoes, x / half, y / half));
+    }
+  }
+  erode(h, up, half, { iterations: 45, erodibility: 0.09, uplift: 0.02, diffusion: 0.12, salt: seed });
+
+  // El volcán joven crece sobre un relieve ya gastado: su cono sigue entero.
+  let top = 0;
+  for (const v of h) if (v > top) top = v;
+  for (let y = 0; y < half; y++) {
+    for (let x = 0; x < half; x++) {
+      const i = y * half + x;
+      if (h[i] > 0) h[i] = Math.max(h[i], top * coneHeight(volcanoes[0], x / half, y / half));
+    }
+  }
 
   // 2. A resolución completa, con detalle fino que la erosión integra en el relieve.
   const height = new Float32Array(size * size);
@@ -120,12 +144,21 @@ function buildHeight(seed: number, size: number): Float32Array {
       uplift[i] = sample(up, half, x / 2, y / 2);
     }
   }
-  erode(height, uplift, size, { iterations: 6, erodibility: 0.09, uplift: 0.02, diffusion: 0.04, salt: seed + 99 });
+  erode(height, uplift, size, { iterations: 6, erodibility: 0.09, uplift: 0.02, diffusion: 0.1, salt: seed + 99 });
 
   let max = 0;
   for (const v of height) if (v > max) max = v;
-  for (let i = 0; i < height.length; i++) height[i] /= max;
-  return height;
+  // Aplana lo bajo y deja las pendientes para lo alto. Como conserva el orden de alturas,
+  // los valles que excavó la erosión siguen bajando hasta el mar.
+  for (let i = 0; i < height.length; i++) {
+    const v = height[i] / max;
+    height[i] = v > 0 ? LOWLAND * v + (1 - LOWLAND) * v * v : v;
+  }
+  for (const volcano of volcanoes) carveCrater(volcano, height, size, noiseB);
+  max = 0;
+  for (const v of height) if (v > max) max = v;
+  for (let i = 0; i < height.length; i++) if (height[i] > 0) height[i] /= max;
+  return { height, volcanoes };
 }
 
 /** Alisios del oeste: el aire se carga sobre el mar y descarga al subir las montañas. */
@@ -229,6 +262,7 @@ function paintGround(
   height: Float32Array,
   rain: Float32Array,
   reef: Float32Array,
+  volcanoes: Volcano[],
   bands: RainBands,
   n: number,
   m: number,
@@ -260,6 +294,7 @@ function paintGround(
         h > 0 ? h * (0.94 + 0.12 * hash2(cell, 3)) : h,
         sample(rain, n, jx, jy),
         bands,
+        ashAt(volcanoes, jx / n, jy / n),
       );
       let [r, g, bl] = BIOMES[b].color;
       if (h <= 0) {
@@ -274,7 +309,7 @@ function paintGround(
       const gx = sample(height, n, x + 1, y) - sample(height, n, x - 1, y);
       const gy = sample(height, n, x, y + 1) - sample(height, n, x, y - 1);
       const slope = Math.sqrt(gx * gx + gy * gy) * n * PEAK * 0.5;
-      const bare = h > 0 ? Math.min(0.85, Math.max(0, (slope - (b >= Biome.Alpine ? 0.7 : 1.05)) * 1.3)) : 0;
+      const bare = h > 0 ? Math.min(0.85, Math.max(0, (slope - (b === Biome.Alpine || b === Biome.Snow ? 0.55 : 0.85)) * 1.5)) : 0;
       r += (rock[0] - r) * bare;
       g += (rock[1] - g) * bare;
       bl += (rock[2] - bl) * bare;

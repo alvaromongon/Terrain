@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Biome } from '../src/gen/biomes';
-import { generateIsland, TREE_STRIDE } from '../src/gen/island';
+import { generateIsland, PEAK, TREE_STRIDE } from '../src/gen/island';
 
 const SIZE = 256;
 const seeds = [1, 2, 3, 42, 123456];
@@ -45,6 +45,31 @@ describe('generateIsland', () => {
     for (let t = 0; t < trees.length; t += TREE_STRIDE) {
       expect(height[(trees[t + 1] | 0) * SIZE + (trees[t] | 0)]).toBeGreaterThan(0);
     }
+  });
+
+  it.each(islands)('semilla $seed: hay sitio llano para vivir y las paredes son la excepción', ({ height }) => {
+    let [land, gentle, wall] = [0, 0, 0];
+    for (let i = SIZE; i < height.length - SIZE; i++) {
+      if (height[i] <= 0) continue;
+      const slope = (Math.hypot(height[i + 1] - height[i - 1], height[i + SIZE] - height[i - SIZE]) / 2) * PEAK * SIZE;
+      land++;
+      if (slope < 0.15) gentle++;
+      if (slope > 0.6) wall++;
+    }
+    expect(gentle / land).toBeGreaterThan(0.25);
+    expect(wall / land).toBeLessThan(0.2);
+  });
+
+  it.each(islands)('semilla $seed: volcán activo tierra adentro, con cráter y lava', ({ volcanoes, height, biome }) => {
+    expect(volcanoes.length).toBeGreaterThanOrEqual(1);
+    expect(volcanoes.map((v) => v.active)).toEqual(volcanoes.map((_, k) => k === 0));
+    const [v] = volcanoes;
+    const at = (r: number, a: number) =>
+      height[Math.round((v.y + r * v.crater * Math.sin(a)) * SIZE) * SIZE + Math.round((v.x + r * v.crater * Math.cos(a)) * SIZE)];
+    const rim = Math.max(...Array.from({ length: 16 }, (_, k) => at(1.6, (k * Math.PI) / 8)));
+    expect(at(0, 0)).toBeGreaterThan(0.2);
+    expect(rim).toBeGreaterThan(at(0, 0) * 1.1);
+    expect(biome).toContain(Biome.Lava);
   });
 
   it.each(islands)('semilla $seed: llueve más a barlovento que a sotavento', ({ rain, height }) => {

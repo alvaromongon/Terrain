@@ -11,6 +11,7 @@ import { seaLevel, surfaceAt, toGridX, toGridY, WORLD } from './space';
 import type { Season } from '../gen/seasons';
 import type { SeasonState } from './groundMaterial';
 import type { ChunkMessage } from '../gen/worker';
+import { AdaptiveResolution } from './quality';
 import { Labels } from './labels';
 import { Terrain, type ChunkRequester } from './terrain';
 import { Vegetation } from './vegetation';
@@ -34,11 +35,13 @@ export class IslandView {
   private readonly goal: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0 };
   private readonly lights: { sun: DirectionalLight; sky: HemisphericLight };
   private readonly labels: Labels;
+  private readonly quality: AdaptiveResolution;
 
   constructor(canvas: HTMLCanvasElement, labels: HTMLElement) {
     this.engine = new Engine(canvas, true, { powerPreference: 'high-performance' });
     // En pantallas de alta densidad, más de 2 píxeles por punto cuesta mucho y no se nota.
-    this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 2));
+    this.quality = new AdaptiveResolution(Math.min(window.devicePixelRatio || 1, 2));
+    this.engine.setHardwareScalingLevel(1 / this.quality.ratio);
     this.scene = new Scene(this.engine);
     this.scene.skipPointerMovePicking = true;
 
@@ -58,10 +61,16 @@ export class IslandView {
       this.advanceSeason(this.engine.getDeltaTime() / 1000);
       const eye = this.camera.camera.globalPosition;
       this.terrain?.update(eye);
-      this.vegetation?.update(eye, this.season.dry);
+      this.vegetation?.update(eye, this.scene.frustumPlanes ?? null, this.season.dry);
       this.labels.update();
     });
-    this.engine.runRenderLoop(() => this.scene.render());
+    this.engine.runRenderLoop(() => {
+      // Antes de dibujar: cambiar la resolución borra el lienzo.
+      if (this.island && this.quality.sample(this.engine.getDeltaTime())) {
+        this.engine.setHardwareScalingLevel(1 / this.quality.ratio);
+      }
+      this.scene.render();
+    });
     window.addEventListener('resize', () => this.engine.resize());
   }
 
@@ -105,14 +114,14 @@ export class IslandView {
     this.terrain?.receive(chunk);
   }
 
-  stats(): { fps: number; triangles: number; drawCalls: number } {
+  stats(): { fps: number; triangles: number; drawCalls: number; ratio: number } {
     let triangles = 0;
     const active = this.scene.getActiveMeshes();
     for (let i = 0; i < active.length; i++) {
       const mesh = active.data[i] as Mesh;
       triangles += (mesh.getTotalIndices() / 3) * Math.max(1, mesh.thinInstanceCount ?? 1);
     }
-    return { fps: this.engine.getFps(), triangles, drawCalls: active.length };
+    return { fps: this.engine.getFps(), triangles, drawCalls: active.length, ratio: this.quality.ratio };
   }
 
   /** Celda de la malla bajo un punto de la pantalla, o null si es cielo o mar lejano. */
