@@ -43,7 +43,7 @@ La isla se divide en bloques de 32×32 celdas (`src/scene/chunks.ts`) y cada uno
 
 El detalle cercano se calcula al acercarse, en el worker y a partir de la semilla. Es **solo visual**: las reglas del juego usan siempre la malla base (`Island`).
 
-Solo se dibuja la vegetación que queda a la vista. Si el equipo baja de 40 FPS se reduce la resolución, y se recupera cuando va sobrado (`src/scene/quality.ts`).
+Las copas tienen hojas y se mecen con el viento (`src/scene/foliageMaterial.ts`), y el volcán activo echa humo (`src/scene/smoke.ts`). Solo se dibuja la vegetación que queda a la vista. Si el equipo baja de 40 FPS se reduce la resolución, y se recupera cuando va sobrado (`src/scene/quality.ts`).
 
 Para medir el rendimiento, pulsa `F` sobre el mapa o añade `?fps` a la dirección, antes de `#`.
 

@@ -1,7 +1,6 @@
 import '@babylonjs/core/Meshes/thinInstanceMesh';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
-import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
 import { CreateIcoSphere } from '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
@@ -13,6 +12,7 @@ import { riverDistance } from '../gen/hydrology';
 import { Tree, TREE_STRIDE, type Island } from '../gen/island';
 import { createRng } from '../gen/random';
 import { CHUNK, chunkVisible, DetailedGround } from './chunks';
+import { createFoliageMaterial, Part } from './foliageMaterial';
 import { elevation, toWorldX, toWorldZ, WORLD } from './space';
 
 type Rgb = [number, number, number];
@@ -78,14 +78,13 @@ export class Vegetation {
 
   constructor(private readonly island: Island, scene: Scene) {
     this.ground = new DetailedGround(island);
-    this.material = new StandardMaterial('trees', scene);
-    this.material.specularColor = Color3.Black();
+    this.material = createFoliageMaterial(scene);
     this.full = [palm(scene, 7), broadleaf(scene), conifer(scene), acacia(scene)];
     this.simple = [
       palm(scene, 4),
-      build('broadleaf-far', [blob(scene, 0.68, 0.95, [0.08, 0.95, 0.03], [0.28, 0.48, 0.21])]),
-      build('conifer-far', [cone(scene, 0.95, 1.5, 0.95, [0.22, 0.39, 0.26])]),
-      build('acacia-far', [blob(scene, 0.62, 0.42, [0, 0.75, 0], [0.49, 0.53, 0.25])]),
+      build('broadleaf-far', [crown(scene, 1, 0.68, 0.95, [0.04, 0.95, 0.03], [0.3, 0.5, 0.22])]),
+      build('conifer-far', [cone(scene, 0.95, 1.5, 0.95, [0.24, 0.42, 0.28])]),
+      build('acacia-far', [crown(scene, 1, 0.62, 0.42, [0, 0.75, 0], [0.52, 0.56, 0.27])]),
     ];
     this.undergrowth = [grass(scene), bush(scene), rock(scene)];
     for (const mesh of [...this.full, ...this.simple, ...this.undergrowth]) {
@@ -299,66 +298,105 @@ function fill(mesh: Mesh, batches: Batch[], dryness: number): void {
   mesh.thinInstanceSetBuffer('color', colors, 4, true);
 }
 
-function build(name: string, parts: [Mesh, Rgb][]): Mesh {
-  for (const [part, color] of parts) {
-    part.convertToFlatShadedMesh();
-    const count = part.getTotalVertices();
+/** Color plano; `shade` lo gradúa por vértice y `part` dice cómo lo trata el material. */
+interface Piece {
+  mesh: Mesh;
+  color: Rgb;
+  part: Part;
+  shade?: Float32Array;
+}
+
+function build(name: string, pieces: Piece[]): Mesh {
+  for (const { mesh, color, part, shade } of pieces) {
+    // Las copas traen sus propias normales; lo demás va facetado.
+    if (part !== Part.Leaves) mesh.convertToFlatShadedMesh();
+    const count = mesh.getTotalVertices();
     const colors = new Float32Array(count * 4);
-    for (let i = 0; i < count; i++) colors.set([...color, 1], i * 4);
-    part.setVerticesData(VertexBuffer.ColorKind, colors);
+    for (let i = 0; i < count; i++) colors.set([...mul(color, shade?.[i] ?? 1), part], i * 4);
+    mesh.setVerticesData(VertexBuffer.ColorKind, colors);
   }
-  const mesh = Mesh.MergeMeshes(parts.map(([p]) => p), true)!;
+  const mesh = Mesh.MergeMeshes(pieces.map((p) => p.mesh), true)!;
   mesh.name = name;
   return mesh;
 }
 
-function trunk(scene: Scene, height: number, diameter: number): [Mesh, Rgb] {
+function trunk(scene: Scene, height: number, diameter: number): Piece {
   const mesh = CreateCylinder('trunk', { height, diameterBottom: diameter, diameterTop: diameter * 0.6, tessellation: 4, cap: Mesh.NO_CAP }, scene);
   mesh.position.y = height / 2;
-  return [mesh, BARK];
+  return { mesh, color: BARK, part: Part.Solid };
 }
 
-function blob(scene: Scene, radius: number, flat: number, at: Rgb, color: Rgb): [Mesh, Rgb] {
-  const mesh = CreateIcoSphere('leaves', { radius, subdivisions: 1 }, scene);
+function blob(scene: Scene, radius: number, flat: number, at: Rgb, subdivisions = 1): Mesh {
+  const mesh = CreateIcoSphere('leaves', { radius, subdivisions }, scene);
   mesh.scaling.y = flat;
   mesh.position.set(...at);
-  return [mesh, color];
+  return mesh;
 }
+
+/**
+ * Convierte una malla en follaje: normales desde el centro, para que la luz la envuelva sin
+ * aristas, y más oscura por debajo, donde no llega el cielo.
+ */
+function leafy(mesh: Mesh, color: Rgb, lumps = 0): Piece {
+  mesh.bakeCurrentTransformIntoVertices();
+  const p = mesh.getVerticesData(VertexBuffer.PositionKind)!;
+  const { minimum: lo, maximum: hi, center } = mesh.getBoundingInfo().boundingBox;
+  const c = [center.x, lo.y + (hi.y - lo.y) * 0.35, center.z];
+  const normals = new Float32Array(p.length);
+  const shade = new Float32Array(p.length / 3);
+  for (let i = 0; i < p.length; i += 3) {
+    // Bultos según la posición, para que los vértices repetidos sigan juntos.
+    const f = 1 + lumps * (Math.sin(p[i] * 9 + p[i + 1] * 4) + Math.sin(p[i + 2] * 8 - p[i + 1] * 6));
+    for (let k = 0; k < 3; k++) p[i + k] = c[k] + (p[i + k] - c[k]) * f;
+    const d = [p[i] - c[0], p[i + 1] - c[1] + 0.1, p[i + 2] - c[2]];
+    const l = Math.hypot(...d) || 1;
+    for (let k = 0; k < 3; k++) normals[i + k] = d[k] / l;
+    shade[i / 3] = 0.62 + 0.55 * Math.min(1, Math.max(0, (p[i + 1] - lo.y) / (hi.y - lo.y)));
+  }
+  mesh.setVerticesData(VertexBuffer.PositionKind, p);
+  mesh.setVerticesData(VertexBuffer.NormalKind, normals);
+  return { mesh, color, part: Part.Leaves, shade };
+}
+
+const crown = (scene: Scene, subdivisions: number, radius: number, flat: number, at: Rgb, color: Rgb): Piece =>
+  leafy(blob(scene, radius, flat, at, subdivisions), color, subdivisions > 1 ? 0.11 : 0);
 
 function broadleaf(scene: Scene): Mesh {
   return build('broadleaf', [
     trunk(scene, 0.7, 0.16),
-    blob(scene, 0.62, 0.85, [0, 1.0, 0], [0.27, 0.46, 0.2]),
-    blob(scene, 0.42, 0.85, [0.32, 1.32, 0.12], [0.34, 0.55, 0.24]),
-    blob(scene, 0.36, 0.8, [-0.36, 1.15, -0.22], [0.3, 0.5, 0.22]),
+    crown(scene, 2, 0.7, 0.9, [0.02, 1.1, 0], [0.32, 0.53, 0.23]),
   ]);
 }
 
 function acacia(scene: Scene): Mesh {
-  return build('acacia', [trunk(scene, 0.7, 0.12), blob(scene, 0.62, 0.38, [0, 0.82, 0], [0.5, 0.54, 0.25])]);
+  return build('acacia', [
+    trunk(scene, 0.75, 0.12),
+    crown(scene, 1, 0.62, 0.38, [-0.08, 0.85, 0], [0.54, 0.58, 0.28]),
+    crown(scene, 1, 0.42, 0.4, [0.3, 1.02, 0.12], [0.58, 0.62, 0.3]),
+  ]);
 }
 
-function cone(scene: Scene, y: number, height: number, diameter: number, color: Rgb): [Mesh, Rgb] {
-  const mesh = CreateCylinder('cone', { height, diameterBottom: diameter, diameterTop: 0, tessellation: 6 }, scene);
+function cone(scene: Scene, y: number, height: number, diameter: number, color: Rgb): Piece {
+  const mesh = CreateCylinder('cone', { height, diameterBottom: diameter, diameterTop: 0, tessellation: 7 }, scene);
   mesh.position.y = y;
-  return [mesh, color];
+  return leafy(mesh, color);
 }
 
 function conifer(scene: Scene): Mesh {
   return build('conifer', [
     trunk(scene, 0.5, 0.14),
-    cone(scene, 0.68, 0.7, 1.0, [0.19, 0.34, 0.23]),
-    cone(scene, 1.08, 0.65, 0.76, [0.22, 0.39, 0.26]),
-    cone(scene, 1.45, 0.6, 0.5, [0.26, 0.45, 0.3]),
+    cone(scene, 0.68, 0.7, 1.0, [0.21, 0.37, 0.25]),
+    cone(scene, 1.08, 0.65, 0.76, [0.24, 0.42, 0.28]),
+    cone(scene, 1.45, 0.6, 0.5, [0.28, 0.48, 0.32]),
   ]);
 }
 
 function bush(scene: Scene): Mesh {
-  return build('bush', [blob(scene, 0.85, 0.75, [0, 0.4, 0], [1, 1, 1])]);
+  return build('bush', [crown(scene, 1, 0.85, 0.75, [0, 0.4, 0], [1.1, 1.1, 1.1])]);
 }
 
 function rock(scene: Scene): Mesh {
-  const [mesh] = blob(scene, 1, 0.65, [0, 0.2, 0], [0, 0, 0]);
+  const mesh = blob(scene, 1, 0.65, [0, 0.2, 0]);
   const p = mesh.getVerticesData(VertexBuffer.PositionKind)!;
   for (let i = 0; i < p.length; i += 3) {
     // Deforma según la posición, para que los vértices repetidos sigan juntos.
@@ -366,7 +404,7 @@ function rock(scene: Scene): Mesh {
     for (let k = 0; k < 3; k++) p[i + k] *= f;
   }
   mesh.setVerticesData(VertexBuffer.PositionKind, p);
-  return build('rock', [[mesh, [0.52, 0.48, 0.43]]]);
+  return build('rock', [{ mesh, color: [0.52, 0.48, 0.43], part: Part.Solid }]);
 }
 
 function grass(scene: Scene): Mesh {
@@ -385,7 +423,7 @@ function grass(scene: Scene): Mesh {
   const mesh = foliage(scene, 'grass', positions, indices);
   const colors = new Float32Array((positions.length / 3) * 4);
   // Base oscura y puntas claras.
-  for (let v = 0; v < positions.length / 3; v++) colors.fill(v % 3 === 2 ? 1.25 : 0.6, v * 4, v * 4 + 3), (colors[v * 4 + 3] = 1);
+  for (let v = 0; v < positions.length / 3; v++) colors.fill(v % 3 === 2 ? 1.25 : 0.6, v * 4, v * 4 + 3), (colors[v * 4 + 3] = Part.Blade);
   mesh.setVerticesData(VertexBuffer.ColorKind, colors);
   return mesh;
 }
@@ -418,5 +456,5 @@ function palm(scene: Scene, fronds: number): Mesh {
     }
   }
   const leaves = foliage(scene, 'leaves', positions, indices);
-  return build('palm', [trunk(scene, 1.5, 0.12), [leaves, [0.38, 0.56, 0.24]]]);
+  return build('palm', [trunk(scene, 1.5, 0.12), { mesh: leaves, color: [0.38, 0.56, 0.24], part: Part.Blade }]);
 }

@@ -154,6 +154,7 @@ export function createWater(island: Island, state: Tide, scene: Scene, sun: Vect
       .setFloat2('sea', seaLevel(state.tide), ((1 - state.tide) * TIDE_RANGE) / DEPTH_SCALE);
   });
   water.material = material;
+  water.alphaIndex = 1;
   water.isPickable = false;
   water.onDisposeObservable.add(() => depth.dispose());
   return water;
