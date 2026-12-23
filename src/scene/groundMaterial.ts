@@ -132,11 +132,16 @@ ${SAMPLERS.map((s) => `uniform sampler2D ${s};`).join('\n')}
         normalW = normalize(mix(normalW, vec3((flow - 0.5) * 0.5, 1.0, (flow - 0.5) * 0.3), river * 0.6));
 
         // Crecida: el agua sale del cauce hasta el límite de la inundación anual.
-        float height = texture2D(floodMap, (cell + 0.5) / ${n}).r * ${FLOOD_SAFE.toFixed(1)};
-        float edge = clamp(fwidth(height), 0.02, 0.4) * 0.7;
+        // Lo que está apagado no se calcula: son lecturas de textura en cada píxel.
+        float flooded = 0.0, height = 0.0, edge = 0.0;
+        if (flood + risk > 0.001) {
+        height = texture2D(floodMap, (cell + 0.5) / ${n}).r * ${FLOOD_SAFE.toFixed(1)};
+        edge = clamp(fwidth(height), 0.02, 0.4) * 0.7;
+        }
+        if (flood > 0.001) {
         float level = flood * ${FLOOD_YEARLY.toFixed(1)} * 1.02 - 0.45 * (1.0 - flood);
         float ragged = height + (fine.b - 0.5) * 0.3 * close;
-        float flooded = (1.0 - smoothstep(level - edge, level + edge, ragged)) * shore * step(0.001, flood);
+        flooded = (1.0 - smoothstep(level - edge, level + edge, ragged)) * shore;
         // Agua turbia y casi quieta: refleja más cielo cuanto más rasante se mira.
         float grazing = 1.0 - abs(normalize(vEyePosition.xyz - vPositionW).y);
         float ripple = texture2D(detailNoise, gp * 0.35 + vec2(groundTime * 0.03, groundTime * 0.02)).b - 0.5;
@@ -144,26 +149,31 @@ ${SAMPLERS.map((s) => `uniform sampler2D ${s};`).join('\n')}
         vec3 lake = mix(vec3(0.46, 0.36, 0.23), vec3(0.66, 0.78, 0.84), mirror);
         baseColor.rgb = mix(baseColor.rgb, lake, flooded * mix(0.75, 0.96, smoothstep(0.0, 0.5, level - height)));
         normalW = normalize(mix(normalW, vec3(ripple * 0.12, 1.0, ripple * 0.08), flooded * 0.9));
+        }
         // Lo que descubre la marea queda mojado: más oscuro cerca del agua.
         float wet = (1.0 - smoothstep(0.02, 0.3 + 0.1 * fine.b, above)) * (1.0 - smoothstep(0.0, 0.12, vPositionW.y));
         baseColor.rgb *= 1.0 - 0.3 * wet * shore * (1.0 - river);
         riverShine = river * (1.0 - flooded) * smoothstep(0.55, 0.75, flow) * close;
 
         // Capa de riesgo: anual en liso, excepcional a rayas, para no depender solo del color.
+        if (risk > 0.001) {
         float yearly = 1.0 - smoothstep(${FLOOD_YEARLY.toFixed(1)} - edge, ${FLOOD_YEARLY.toFixed(1)} + edge, height);
         float rare = 1.0 - smoothstep(${FLOOD_RARE.toFixed(1)} - edge, ${FLOOD_RARE.toFixed(1)} + edge, height);
         float stripes = smoothstep(0.35, 0.5, abs(fract((cell.x + cell.y) * 0.45) - 0.5) * 2.0);
         vec3 warning = mix(vec3(0.95, 0.74, 0.22), vec3(0.86, 0.27, 0.16), yearly);
         baseColor.rgb = mix(baseColor.rgb, warning, risk * shore * (1.0 - channel) * max(yearly * 0.72, rare * (0.2 + 0.5 * stripes)));
+        }
 
         // Capa de desembarcos: liso, a rayas o a puntos según cuándo y cómo se puede llegar.
+        if (coastState.y > 0.001) {
         vec3 berth = texture2D(landingMap, (cell + 0.5) / ${n}).rgb;
         float bands = smoothstep(0.4, 0.55, abs(fract((cell.x + cell.y) * 0.3) - 0.5) * 2.0);
         vec2 dot2 = abs(fract(cell * 0.55) - 0.5) * 2.0;
         float dots = 1.0 - smoothstep(0.45, 0.62, length(dot2));
         baseColor.rgb = mix(baseColor.rgb, vec3(0.16, 0.86, 0.42), coastState.y * smoothstep(0.4, 0.6, berth.r) * 0.85);
         baseColor.rgb = mix(baseColor.rgb, mix(vec3(0.16, 0.5, 0.95), vec3(0.95), bands), coastState.y * smoothstep(0.4, 0.6, berth.g) * 0.85);
-        baseColor.rgb = mix(baseColor.rgb, mix(vec3(0.93, 0.45, 0.12), vec3(0.45, 0.1, 0.05), dots), coastState.y * smoothstep(0.4, 0.6, berth.b) * 0.85);`,
+        baseColor.rgb = mix(baseColor.rgb, mix(vec3(0.93, 0.45, 0.12), vec3(0.45, 0.1, 0.05), dots), coastState.y * smoothstep(0.4, 0.6, berth.b) * 0.85);
+        }`,
       CUSTOM_FRAGMENT_BEFORE_FOG: `color.rgb += riverShine * 0.18;`,
     };
   }

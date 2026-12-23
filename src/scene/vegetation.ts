@@ -6,15 +6,18 @@ import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder'
 import { CreateIcoSphere } from '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
-import type { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { Plane } from '@babylonjs/core/Maths/math.plane';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
 import { riverDistance } from '../gen/hydrology';
 import { Tree, TREE_STRIDE, type Island } from '../gen/island';
 import { createRng } from '../gen/random';
 import { CHUNK, chunkVisible, DetailedGround } from './chunks';
-import { toWorldX, toWorldZ, WORLD } from './space';
+import { elevation, toWorldX, toWorldZ, WORLD } from './space';
 
 type Rgb = [number, number, number];
+/** Altura aproximada del árbol más grande. */
+const TALLEST = 1.5;
 const BARK: Rgb = [0.42, 0.32, 0.23];
 
 /** Distancia hasta la que se ven árboles completos, y hasta la que aparece el sotobosque. */
@@ -45,6 +48,10 @@ interface Plot {
   x: number;
   y: number;
   z: number;
+  /** Esfera que lo contiene, copas incluidas. */
+  center: Vector3;
+  reach: number;
+  visible: boolean;
   /** Por especie. */
   trees: Batch[];
   undergrowth: Batch[] | null;
@@ -52,7 +59,11 @@ interface Plot {
   detail: number;
 }
 
-/** Vegetación por bloques; cada modelo es un solo draw call con todos los bloques que lo usan. */
+/** Márgenes para entrar y salir de la vista: anticipan el giro y evitan rehacer la lista a cada paso. */
+const ENTER_MARGIN = 3;
+const LEAVE_MARGIN = 10;
+
+/** Vegetación por bloques; cada modelo es un solo draw call con todos los bloques a la vista que lo usan. */
 export class Vegetation {
   private readonly plots: Plot[] = [];
   private readonly simple: Mesh[];
@@ -61,6 +72,8 @@ export class Vegetation {
   private readonly material: StandardMaterial;
   private readonly ground: DetailedGround;
   private dirty = true;
+  /** Qué bloques contiene ahora cada modelo, para no reenviar los que no cambian. */
+  private readonly loaded = new Map<Mesh, string>();
   private dryness = 0;
 
   constructor(private readonly island: Island, scene: Scene) {
@@ -86,7 +99,7 @@ export class Vegetation {
     this.plant();
   }
 
-  update(eye: Vector3, dry: number): void {
+  update(eye: Vector3, planes: Plane[] | null, dry: number): void {
     const dryness = Math.round(dry * SEASON_STEPS) / SEASON_STEPS;
     if (dryness !== this.dryness) {
       this.dryness = dryness;
@@ -94,6 +107,13 @@ export class Vegetation {
     }
     let built = false;
     for (const plot of this.plots) {
+      const margin = plot.reach + (plot.visible ? LEAVE_MARGIN : ENTER_MARGIN);
+      const visible = !planes || planes.every((p) => p.dotCoordinate(plot.center) > -margin);
+      if (visible !== plot.visible) {
+        plot.visible = visible;
+        this.dirty = true;
+      }
+      if (!visible) continue;
       const half = (CHUNK / this.island.size) * WORLD * 0.5;
       const dx = Math.max(Math.abs(eye.x - plot.x) - half, 0);
       const dz = Math.max(Math.abs(eye.z - plot.z) - half, 0);
@@ -115,12 +135,19 @@ export class Vegetation {
     }
     if (!this.dirty) return;
     this.dirty = false;
-    const near = this.plots.filter((p) => p.detail > 0);
-    const far = this.plots.filter((p) => p.detail === 0);
-    const lush = this.plots.filter((p) => p.detail === 2);
-    this.full.forEach((mesh, k) => fill(mesh, near.map((p) => p.trees[k]), dryness));
-    this.simple.forEach((mesh, k) => fill(mesh, far.map((p) => p.trees[k]), dryness));
-    this.undergrowth.forEach((mesh, k) => fill(mesh, lush.map((p) => p.undergrowth![k]), dryness));
+    const load = (meshes: Mesh[], wanted: (p: Plot) => boolean, batches: (p: Plot) => Batch[]) => {
+      const plots = this.plots.filter((p) => p.visible && wanted(p));
+      meshes.forEach((mesh, k) => {
+        const used = plots.filter((p) => batches(p)[k].thirst.length > 0);
+        const key = `${dryness}:${used.map((p) => `${p.cx},${p.cy}`).join(' ')}`;
+        if (this.loaded.get(mesh) === key) return;
+        this.loaded.set(mesh, key);
+        fill(mesh, used.map((p) => batches(p)[k]), dryness);
+      });
+    };
+    load(this.full, (p) => p.detail > 0, (p) => p.trees);
+    load(this.simple, (p) => p.detail === 0, (p) => p.trees);
+    load(this.undergrowth, (p) => p.detail === 2, (p) => p.undergrowth!);
   }
 
   dispose(): void {
@@ -150,7 +177,19 @@ export class Vegetation {
       for (let cx = 0; cx < side; cx++) {
         if (!chunkVisible(this.island, cx, cy)) continue;
         const [mx, my] = [(cx + 0.5) * CHUNK, (cy + 0.5) * CHUNK];
+        // Altura mínima y máxima, para saber si asoma en pantalla.
+        let [low, high] = [Infinity, 0];
+        for (let y = cy * CHUNK; y <= Math.min(n - 1, (cy + 1) * CHUNK); y += 2) {
+          for (let x = cx * CHUNK; x <= Math.min(n - 1, (cx + 1) * CHUNK); x += 2) {
+            const h = Math.max(0, elevation(this.island.height[y * n + x]));
+            low = Math.min(low, h);
+            high = Math.max(high, h);
+          }
+        }
+        const half = (CHUNK / n) * WORLD * 0.5;
         this.plots.push({
+          center: new Vector3(toWorldX(mx, n), (low + high) / 2, toWorldZ(my, n)),
+          reach: Math.hypot(half, half, (high - low) / 2) + TALLEST, visible: true,
           cx, cy, x: toWorldX(mx, n), y: Math.max(0, this.ground.base(Math.round(mx), Math.round(my))), z: toWorldZ(my, n),
           trees: plots.get(cy * side + cx)?.map((b) => b.finish()) ?? [EMPTY, EMPTY, EMPTY, EMPTY],
           undergrowth: null, detail: 0,
