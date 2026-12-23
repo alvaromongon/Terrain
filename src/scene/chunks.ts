@@ -179,7 +179,7 @@ export function buildChunk(ground: DetailedGround, n: number, cx: number, cy: nu
       const v = edge(k);
       const s = base + k;
       // Bajo el agua no se ven rendijas, pero sí destellos del faldón visto de canto.
-      const depth = y(v) > -0.3 ? drop : 0;
+      const depth = y(v) > -0.4 ? drop : 0;
       positions.set([positions[v * 3], y(v) - depth, positions[v * 3 + 2]], s * 3);
       normals.set(normals.subarray(v * 3, v * 3 + 3), s * 3);
       uvs.set(uvs.subarray(v * 2, v * 2 + 2), s * 2);

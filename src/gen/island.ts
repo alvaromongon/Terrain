@@ -1,5 +1,6 @@
 import { BIOMES, Biome, classify, type RainBands } from './biomes';
 import { accumulate, buildRiverField, computeDrainage, erode, riverDistance, traceRivers, type River } from './hydrology';
+import { buildSeaFloor, findLandings } from './sea';
 import { floodRisk, markPermanent } from './seasons';
 import { createNoise, createRng, fbm, hash2, unitVector } from './random';
 
@@ -22,6 +23,12 @@ export interface Island {
   riverRegime: Uint8Array<ArrayBuffer>;
   /** Riesgo de inundación por celda. Ver `floodRisk`. */
   flood: Float32Array;
+  /** Coral, 0..1. */
+  reef: Float32Array;
+  /** Oleaje: 0 laguna, 1 mar abierto. */
+  swell: Float32Array;
+  /** Desembarco en la franja de costa. Ver `Landing`. */
+  landing: Uint8Array;
   /** Árboles: x, y (celdas), tipo, escala, tono. */
   trees: Float32Array;
   /** Color del suelo RGBA con relieve sombreado; lado `colorSize`. */
@@ -62,11 +69,13 @@ export function generateIsland(seed: number, size = 512): Island {
   const rivers = traceRivers(flow, net, size, 0.03);
   markPermanent(rivers, rain, net);
   const flood = floodRisk(height, flow, rivers, net, size);
+  const { reef, swell } = buildSeaFloor(seed, height, flow, rivers, size);
+  const landing = findLandings({ height, size });
   const { distance: riverField, regime: riverRegime } = buildRiverField(rivers, size);
   const trees = plantTrees(seed, height, biome, riverField, size);
   const colorSize = size * 2;
-  const color = paintGround(seed, height, rain, bands, size, colorSize);
-  return { seed, size, height, rain, biome, flow, receiver: net.receiver, rivers, riverField, riverRegime, flood, trees, color, colorSize };
+  const color = paintGround(seed, height, rain, reef, bands, size, colorSize);
+  return { seed, size, height, rain, biome, flow, receiver: net.receiver, rivers, riverField, riverRegime, flood, reef, swell, landing, trees, color, colorSize };
 }
 
 function buildHeight(seed: number, size: number): Float32Array {
@@ -219,6 +228,7 @@ function paintGround(
   seed: number,
   height: Float32Array,
   rain: Float32Array,
+  reef: Float32Array,
   bands: RainBands,
   n: number,
   m: number,
@@ -229,6 +239,7 @@ function paintGround(
   const out = new Uint8ClampedArray(m * m * 4);
   const k = n / m;
   const rock = [128, 116, 100];
+  const corals = [[168, 122, 98], [128, 118, 74], [196, 156, 128], [112, 92, 96]];
   for (let py = 0; py < m; py++) {
     for (let px = 0; px < m; px++) {
       const o = (py * m + px) * 4;
@@ -251,6 +262,14 @@ function paintGround(
         bands,
       );
       let [r, g, bl] = BIOMES[b].color;
+      if (h <= 0) {
+        const living = sample(reef, n, x, y) * (0.75 + 0.5 * mottle(x * 0.5, y * 0.5));
+        const coral = corals[Math.min(3, Math.max(0, Math.floor(2 + 2.6 * mottle(x * 0.23 + 60, y * 0.23) + hash2(cell, 5) - 0.5)))];
+        const cover = Math.min(1, Math.max(0, living * 1.2));
+        r += (coral[0] - r) * cover;
+        g += (coral[1] - g) * cover;
+        bl += (coral[2] - bl) * cover;
+      }
 
       const gx = sample(height, n, x + 1, y) - sample(height, n, x - 1, y);
       const gy = sample(height, n, x, y + 1) - sample(height, n, x, y - 1);

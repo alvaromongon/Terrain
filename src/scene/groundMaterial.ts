@@ -12,13 +12,18 @@ import { FLOOD_RARE, FLOOD_SAFE, FLOOD_YEARLY } from '../gen/seasons';
 import { RIVER_FIELD_REACH, RIVER_FIELD_SCALE } from '../gen/hydrology';
 import type { Island } from '../gen/island';
 import { hash2 } from '../gen/random';
-import { WORLD } from './space';
+import { Landing } from '../gen/sea';
+import { seaLevel, WORLD } from './space';
 
 /** Estado visual de la estación, de 0 a 1; la vista lo anima entre valores. */
 export interface SeasonState {
   dry: number;
   flood: number;
   risk: number;
+  /** 0 bajamar, 1 pleamar. */
+  tide: number;
+  /** Capa de desembarcos. */
+  landing: number;
 }
 
 /** Añade al suelo grano cercano y ríos con corriente, y lo que cambia con las estaciones. */
@@ -45,11 +50,15 @@ class GroundPlugin extends MaterialPluginBase {
     samplers.push(...SAMPLERS);
   }
   override getUniforms() {
-    return { ubo: [{ name: 'groundState', size: 4, type: 'vec4' }], fragment: 'uniform vec4 groundState;' };
+    return { 
+      ubo: [{ name: 'groundState', size: 4, type: 'vec4' }, { name: 'coastState', size: 4, type: 'vec4' }],
+      fragment: 'uniform vec4 groundState; uniform vec4 coastState;',
+    };
   }
   override bindForSubMesh(uniforms: UniformBuffer): void {
-    const { dry, flood, risk } = this.season;
+    const { dry, flood, risk, tide, landing } = this.season;
     uniforms.updateFloat4('groundState', (performance.now() / 1000) % 3600, dry, flood, risk);
+    uniforms.updateFloat4('coastState', seaLevel(tide), landing, 0, 0);
     for (const name of SAMPLERS) uniforms.setTexture(name, this.textures[name]);
   }
 
@@ -73,6 +82,8 @@ ${SAMPLERS.map((s) => `uniform sampler2D ${s};`).join('\n')}
         // Los pastos amarillean en la seca y reverdecen con las lluvias; la selva apenas cambia.
         float leafy = smoothstep(0.0, 0.06, min(baseColor.r, baseColor.g) - baseColor.b);
         float pasture = leafy * smoothstep(0.58, 0.85, baseColor.r / max(baseColor.g, 0.01));
+        // La arena no es pasto, aunque tire a amarillo.
+        pasture *= 1.0 - smoothstep(0.70, 0.76, baseColor.b / max(baseColor.g, 0.01));
         float tone = dot(baseColor.rgb, vec3(0.35, 0.55, 0.1));
         vec3 straw = tone * vec3(1.22, 1.08, 0.66), lush = tone * vec3(0.72, 1.18, 0.44);
         float sandy = smoothstep(1.08, 1.16, baseColor.r / max(baseColor.g, 0.01));
@@ -94,7 +105,8 @@ ${SAMPLERS.map((s) => `uniform sampler2D ${s};`).join('\n')}
         bank += (fine.b - 0.5) * 0.25 * close;
         // El borde ocupa siempre un píxel, y de lejos el cauce se ensancha para no perderse.
         float px = length(fwidth(cell)) * 0.7;
-        float shore = smoothstep(0.0, 0.05, vPositionW.y);
+        float above = vPositionW.y - coastState.x;
+        float shore = smoothstep(0.0, 0.05, above);
         float channel = (1.0 - smoothstep(-px, px, bank - px * 0.4)) * shore;
         // En la seca los torrentes desaparecen y los permanentes encogen: queda el lecho a la vista.
         float regime = smoothstep(0.35, 0.65, texture2D(riverRegime, fieldUv).r);
@@ -132,6 +144,9 @@ ${SAMPLERS.map((s) => `uniform sampler2D ${s};`).join('\n')}
         vec3 lake = mix(vec3(0.46, 0.36, 0.23), vec3(0.66, 0.78, 0.84), mirror);
         baseColor.rgb = mix(baseColor.rgb, lake, flooded * mix(0.75, 0.96, smoothstep(0.0, 0.5, level - height)));
         normalW = normalize(mix(normalW, vec3(ripple * 0.12, 1.0, ripple * 0.08), flooded * 0.9));
+        // Lo que descubre la marea queda mojado: más oscuro cerca del agua.
+        float wet = (1.0 - smoothstep(0.02, 0.3 + 0.1 * fine.b, above)) * (1.0 - smoothstep(0.0, 0.12, vPositionW.y));
+        baseColor.rgb *= 1.0 - 0.3 * wet * shore * (1.0 - river);
         riverShine = river * (1.0 - flooded) * smoothstep(0.55, 0.75, flow) * close;
 
         // Capa de riesgo: anual en liso, excepcional a rayas, para no depender solo del color.
@@ -139,7 +154,16 @@ ${SAMPLERS.map((s) => `uniform sampler2D ${s};`).join('\n')}
         float rare = 1.0 - smoothstep(${FLOOD_RARE.toFixed(1)} - edge, ${FLOOD_RARE.toFixed(1)} + edge, height);
         float stripes = smoothstep(0.35, 0.5, abs(fract((cell.x + cell.y) * 0.45) - 0.5) * 2.0);
         vec3 warning = mix(vec3(0.95, 0.74, 0.22), vec3(0.86, 0.27, 0.16), yearly);
-        baseColor.rgb = mix(baseColor.rgb, warning, risk * shore * (1.0 - channel) * max(yearly * 0.72, rare * (0.2 + 0.5 * stripes)));`,
+        baseColor.rgb = mix(baseColor.rgb, warning, risk * shore * (1.0 - channel) * max(yearly * 0.72, rare * (0.2 + 0.5 * stripes)));
+
+        // Capa de desembarcos: liso, a rayas o a puntos según cuándo y cómo se puede llegar.
+        vec3 berth = texture2D(landingMap, (cell + 0.5) / ${n}).rgb;
+        float bands = smoothstep(0.4, 0.55, abs(fract((cell.x + cell.y) * 0.3) - 0.5) * 2.0);
+        vec2 dot2 = abs(fract(cell * 0.55) - 0.5) * 2.0;
+        float dots = 1.0 - smoothstep(0.45, 0.62, length(dot2));
+        baseColor.rgb = mix(baseColor.rgb, vec3(0.16, 0.86, 0.42), coastState.y * smoothstep(0.4, 0.6, berth.r) * 0.85);
+        baseColor.rgb = mix(baseColor.rgb, mix(vec3(0.16, 0.5, 0.95), vec3(0.95), bands), coastState.y * smoothstep(0.4, 0.6, berth.g) * 0.85);
+        baseColor.rgb = mix(baseColor.rgb, mix(vec3(0.93, 0.45, 0.12), vec3(0.45, 0.1, 0.05), dots), coastState.y * smoothstep(0.4, 0.6, berth.b) * 0.85);`,
       CUSTOM_FRAGMENT_BEFORE_FOG: `color.rgb += riverShine * 0.18;`,
     };
   }
@@ -149,7 +173,7 @@ ${SAMPLERS.map((s) => `uniform sampler2D ${s};`).join('\n')}
   }
 }
 
-const SAMPLERS = ['riverField', 'riverRegime', 'floodMap', 'detailNoise'] as const;
+const SAMPLERS = ['riverField', 'riverRegime', 'floodMap', 'landingMap', 'detailNoise'] as const;
 
 export function createGroundMaterial(island: Island, season: SeasonState, scene: Scene): StandardMaterial {
   const material = new StandardMaterial('ground', scene);
@@ -168,6 +192,7 @@ export function createGroundMaterial(island: Island, season: SeasonState, scene:
     riverField: map(island.riverField, side),
     riverRegime: map(island.riverRegime, side),
     floodMap: map(Uint8Array.from(island.flood, (v) => (v / FLOOD_SAFE) * 255), n),
+    landingMap: landingTexture(island, scene),
     detailNoise: detailTexture(scene),
   });
   return material;
@@ -207,5 +232,19 @@ function detailTexture(scene: Scene): RawTexture {
   const texture = RawTexture.CreateRGBATexture(data, n, n, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
   texture.wrapU = texture.wrapV = Texture.WRAP_ADDRESSMODE;
   texture.anisotropicFilteringLevel = 4;
+  return texture;
+}
+
+/** Un canal por tipo de desembarco, para poder interpolar los bordes. */
+function landingTexture({ landing, size: n }: Island, scene: Scene): RawTexture {
+  const data = new Uint8Array(n * n * 4);
+  landing.forEach((kind, i) => {
+    data[i * 4] = kind === Landing.Always ? 255 : 0;
+    data[i * 4 + 1] = kind === Landing.HighTide ? 255 : 0;
+    data[i * 4 + 2] = kind === Landing.Rough ? 255 : 0;
+    data[i * 4 + 3] = 255;
+  });
+  const texture = RawTexture.CreateRGBATexture(data, n, n, scene, false, false, Texture.BILINEAR_SAMPLINGMODE);
+  texture.wrapU = texture.wrapV = Texture.CLAMP_ADDRESSMODE;
   return texture;
 }

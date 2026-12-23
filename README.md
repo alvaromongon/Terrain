@@ -53,12 +53,20 @@ Se calculan al generar la isla (`src/gen/seasons.ts`), así que el juego puede u
 
 Cambiar de estación no regenera nada: el material del suelo interpola entre estados.
 
+## Mareas, arrecife y desembarcos
+
+`src/gen/sea.ts` modela el fondo marino sin tocar la tierra:
+
+- **Arrecife**: una barrera de coral separa la laguna del mar abierto. Frente a los ríos grandes, el agua dulce deja un paso.
+- **Mareas**: la altura 0 de la malla es la pleamar. En bajamar el mar desciende y descubre playas, bajíos y la cresta del coral.
+- **Desembarcos**: se busca ruta para una canoa, con su calado, desde mar abierto y en ambas mareas. Cada tramo de costa queda como accesible siempre, solo en pleamar, peligroso por el oleaje o inaccesible.
+
 ## Siguientes pasos
 
 - [x] Isla 3D navegable
 - [x] Niveles de zoom
 - [x] Estaciones, torrentes y crecidas
-- [ ] Mareas y arrecife
+- [x] Mareas y arrecife
 - [ ] Desembarco, exploración y niebla
 - [ ] Tribu: población, comida, madera y edificios
 - [ ] Ecología y construcción de la gran canoa

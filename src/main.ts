@@ -1,6 +1,7 @@
 import { BIOMES, PEAK_METERS, temperature } from './gen/biomes';
 import type { Island } from './gen/island';
 import { hashSeed } from './gen/random';
+import { isCoast, Landing, navigable, seaZone, TIDE_RANGE, type SeaZone } from './gen/sea';
 import type { WorkerRequest, WorkerResponse } from './gen/worker';
 import { floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
 import { islandName } from './names';
@@ -67,12 +68,36 @@ function describe({ seed, height, rivers }: Island): void {
 for (const input of document.querySelectorAll<HTMLInputElement>('[name=season]')) {
   input.addEventListener('change', () => view?.setSeason(input.value as Season));
 }
-const risk = $<HTMLInputElement>('risk');
-const showRisk = () => {
-  $('legend').hidden = !risk.checked;
-  view?.setRiskLayer(risk.checked);
+for (const input of document.querySelectorAll<HTMLInputElement>('[name=tide]')) {
+  input.addEventListener('change', () => view?.setTide(input.value === 'high'));
+}
+const LAYERS = ['landing', 'risk'] as const;
+const showLayers = () => {
+  for (const id of LAYERS) {
+    const box = $<HTMLInputElement>(id);
+    (box.closest('label')!.nextElementSibling as HTMLElement).hidden = !box.checked;
+    view?.setLayer(id, box.checked);
+  }
 };
-risk.addEventListener('change', showRisk);
+for (const id of LAYERS) $(id).addEventListener('change', showLayers);
+// En pantallas pequeñas el panel empieza plegado para no tapar el mapa.
+if (matchMedia('(max-width: 720px), (max-height: 520px)').matches) $<HTMLDetailsElement>('panel').open = false;
+
+const LANDING_TEXT: Record<Landing, string> = {
+  [Landing.None]: 'Una canoa no puede desembarcar aquí',
+  [Landing.Rough]: 'Desembarco peligroso: rompe el oleaje',
+  [Landing.HighTide]: 'Desembarco solo con marea alta',
+  [Landing.Always]: 'Desembarco con cualquier marea',
+};
+const ZONE_NAME: Record<SeaZone, string> = {
+  open: 'Mar abierto', shelf: 'Mar costero', lagoon: 'Laguna', reef: 'Arrecife', flat: 'Bajío',
+};
+
+function seaReport(island: Island, cell: number): string {
+  if (island.height[cell] > -TIDE_RANGE) return 'Al descubierto con marea baja';
+  if (navigable(island, true)[cell]) return 'Navegable con cualquier marea';
+  return navigable(island, false)[cell] ? 'Navegable solo con marea alta' : 'Las canoas no pueden pasar';
+}
 
 const FLOOD_TEXT: Record<FloodLevel, string> = {
   yearly: 'Se inunda cada año',
@@ -89,6 +114,7 @@ function siteReport(island: Island, cell: number): string {
     `${Math.round(h * PEAK_METERS)} m · ${Math.round(temperature(h))} °C de media`,
     FLOOD_TEXT[floodLevel(island, cell)],
     `Agua todo el año ${distance}`,
+    ...(isCoast(island, cell) ? [LANDING_TEXT[island.landing[cell] as Landing]] : []),
   ].join('\n');
 }
 
@@ -141,9 +167,9 @@ canvas.addEventListener('pointerup', (e) => {
   if (cell == null || !island) return;
   const h = island.height[cell];
   const title = document.createElement('strong');
-  title.textContent = BIOMES[island.biome[cell]].name;
+  title.textContent = h > 0 ? BIOMES[island.biome[cell]].name : ZONE_NAME[seaZone(island, cell)];
   info.replaceChildren(title);
-  if (h > 0) info.append(siteReport(island, cell));
+  info.append(h > 0 ? siteReport(island, cell) : seaReport(island, cell));
   info.hidden = false;
   info.style.left = `${Math.min(e.clientX + 14, innerWidth - info.offsetWidth - 12)}px`;
   info.style.top = `${Math.min(e.clientY + 14, innerHeight - info.offsetHeight - 12)}px`;
@@ -166,7 +192,8 @@ try {
   view = new IslandView(canvas, $('labels'));
   // El navegador puede restaurar los controles al recargar: la vista los sigue.
   view.setSeason((document.querySelector<HTMLInputElement>('[name=season]:checked')?.value ?? 'rains') as Season);
-  showRisk();
+  view.setTide(document.querySelector<HTMLInputElement>('[name=tide]:checked')?.value !== 'low');
+  showLayers();
   // Para colocar la cámara desde la consola o desde pruebas automáticas.
   if (measuring) Object.assign(window, { terrain: view });
   load(seedFromUrl() || randomSeed(), true);

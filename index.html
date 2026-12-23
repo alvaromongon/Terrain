@@ -18,19 +18,29 @@
       <p id="facts"></p>
     </header>
 
-    <fieldset id="season">
-      <legend class="hidden">Estación</legend>
-      <div class="segments">
+    <details id="panel" open>
+      <summary>Estación y marea</summary>
+      <div class="segments" role="radiogroup" aria-label="Estación">
         <label><input type="radio" name="season" value="dry" /><span>Seca</span></label>
         <label><input type="radio" name="season" value="rains" checked /><span>Lluvias</span></label>
         <label><input type="radio" name="season" value="flood" /><span>Crecida</span></label>
       </div>
+      <div class="segments" role="radiogroup" aria-label="Marea">
+        <label><input type="radio" name="tide" value="low" /><span>Marea baja</span></label>
+        <label><input type="radio" name="tide" value="high" checked /><span>Marea alta</span></label>
+      </div>
+      <label class="layer"><input type="checkbox" id="landing" /> Desembarcos</label>
+      <ul class="legend" hidden>
+        <li><i class="always"></i>Con cualquier marea</li>
+        <li><i class="high"></i>Solo con marea alta</li>
+        <li><i class="rough"></i>Peligroso por el oleaje</li>
+      </ul>
       <label class="layer"><input type="checkbox" id="risk" /> Zonas inundables</label>
-      <ul id="legend" hidden>
+      <ul class="legend" hidden>
         <li><i class="yearly"></i>Cada año</li>
         <li><i class="rare"></i>Crecida excepcional</li>
       </ul>
-    </fieldset>
+    </details>
 
     <form id="controls">
       <label for="seed">Semilla</label>

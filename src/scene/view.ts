@@ -7,7 +7,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
 import { SUN, type Island } from '../gen/island';
 import { MapCamera } from './camera';
-import { surfaceAt, toGridX, toGridY, WORLD } from './space';
+import { seaLevel, surfaceAt, toGridX, toGridY, WORLD } from './space';
 import type { Season } from '../gen/seasons';
 import type { SeasonState } from './groundMaterial';
 import type { ChunkMessage } from '../gen/worker';
@@ -15,6 +15,9 @@ import { Labels } from './labels';
 import { Terrain, type ChunkRequester } from './terrain';
 import { Vegetation } from './vegetation';
 import { createSky, createWater } from './water';
+
+/** Segundos que tarda cada cambio. */
+const TRANSITION: SeasonState = { dry: 1.6, flood: 1.6, risk: 0.25, tide: 3, landing: 0.25 };
 
 export class IslandView {
   readonly engine: Engine;
@@ -27,8 +30,8 @@ export class IslandView {
   private vegetation: Vegetation | null = null;
   private water: Mesh | null = null;
   /** Lo que se ve ahora y a dónde se dirige: las estaciones cambian poco a poco. */
-  private readonly season: SeasonState = { dry: 0, flood: 0, risk: 0 };
-  private readonly goal: SeasonState = { dry: 0, flood: 0, risk: 0 };
+  private readonly season: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0 };
+  private readonly goal: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0 };
   private readonly lights: { sun: DirectionalLight; sky: HemisphericLight };
   private readonly labels: Labels;
 
@@ -70,7 +73,7 @@ export class IslandView {
     this.camera.reset();
     this.terrain = new Terrain(island, chunks, this.season, this.scene, request);
     this.vegetation = new Vegetation(island, this.scene);
-    this.water = createWater(island, this.scene, this.sun);
+    this.water = createWater(island, this.season, this.scene, this.sun);
     this.labels.show(island);
   }
 
@@ -79,13 +82,17 @@ export class IslandView {
     this.goal.flood = season === 'flood' ? 1 : 0;
   }
 
-  setRiskLayer(on: boolean): void {
-    this.goal.risk = on ? 1 : 0;
+  setTide(high: boolean): void {
+    this.goal.tide = high ? 1 : 0;
+  }
+
+  setLayer(layer: 'risk' | 'landing', on: boolean): void {
+    this.goal[layer] = on ? 1 : 0;
   }
 
   private advanceSeason(dt: number): void {
-    for (const key of ['dry', 'flood', 'risk'] as const) {
-      const step = dt / (key === 'risk' ? 0.25 : 1.6);
+    for (const key of Object.keys(TRANSITION) as (keyof SeasonState)[]) {
+      const step = dt / TRANSITION[key];
       const gap = this.goal[key] - this.season[key];
       this.season[key] += Math.min(step, Math.max(-step, gap));
     }
@@ -142,6 +149,6 @@ export class IslandView {
   }
 
   private heightOn(o: Vector3, d: Vector3, t: number): number {
-    return surfaceAt(this.island!, o.x + d.x * t, o.z + d.z * t);
+    return surfaceAt(this.island!, o.x + d.x * t, o.z + d.z * t, seaLevel(this.season.tide));
   }
 }
