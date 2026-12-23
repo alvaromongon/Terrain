@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { Biome } from '../src/gen/biomes';
+import { generateIsland, TREE_STRIDE } from '../src/gen/island';
+
+const SIZE = 256;
+const seeds = [1, 2, 3, 42, 123456];
+const islands = seeds.map((seed) => generateIsland(seed, SIZE));
+
+describe('generateIsland', () => {
+  it('es determinista', () => {
+    const again = generateIsland(seeds[0], SIZE);
+    expect(again).toEqual(islands[0]);
+    expect(islands[1].height).not.toEqual(islands[0].height);
+  });
+
+  it.each(islands)('semilla $seed: isla rodeada de mar', ({ height }) => {
+    for (let k = 0; k < SIZE; k++) {
+      for (const i of [k, k * SIZE, k * SIZE + SIZE - 1, (SIZE - 1) * SIZE + k]) {
+        expect(height[i]).toBeLessThanOrEqual(0);
+      }
+    }
+    const land = height.filter((h) => h > 0).length / height.length;
+    expect(land).toBeGreaterThan(0.1);
+    expect(land).toBeLessThan(0.5);
+    expect(Math.max(...height)).toBeCloseTo(1, 5);
+  });
+
+  it.each(islands)('semilla $seed: toda el agua baja hasta el mar', ({ height, receiver }) => {
+    let uphill = 0;
+    let stuck = 0;
+    for (let i = 0; i < height.length; i++) {
+      if (height[i] <= 0) continue;
+      if (receiver[i] === i) stuck++;
+      else if (height[receiver[i]] >= height[i]) uphill++;
+    }
+    expect({ uphill, stuck }).toEqual({ uphill: 0, stuck: 0 });
+  });
+
+  it.each(islands)('semilla $seed: ríos y biomas variados', ({ rivers, biome, trees, height }) => {
+    expect(rivers.length).toBeGreaterThan(5);
+    const present = new Set(biome);
+    for (const b of [Biome.Beach, Biome.Arid, Biome.Savanna, Biome.Woodland, Biome.Rainforest, Biome.Snow]) {
+      expect(present).toContain(b);
+    }
+    for (let t = 0; t < trees.length; t += TREE_STRIDE) {
+      expect(height[(trees[t + 1] | 0) * SIZE + (trees[t] | 0)]).toBeGreaterThan(0);
+    }
+  });
+
+  it.each(islands)('semilla $seed: llueve más a barlovento que a sotavento', ({ rain, height }) => {
+    let west = 0, east = 0, nw = 0, ne = 0;
+    for (let y = 0; y < SIZE; y++) {
+      const row = [...Array(SIZE).keys()].filter((x) => height[y * SIZE + x] > 0);
+      row.forEach((x, k) => {
+        if (k < row.length / 2) { west += rain[y * SIZE + x]; nw++; }
+        else { east += rain[y * SIZE + x]; ne++; }
+      });
+    }
+    expect(west / nw).toBeGreaterThan((east / ne) * 1.3);
+  });
+});

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Terrain: islas generadas</title>
+    <meta name="description" content="Generador de islas en el navegador: erosión, ríos, clima y biomas." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='16' fill='%231f6f86'/><path d='M4 22 13 9l5 7 3-4 7 10z' fill='%23e7d6a5'/></svg>" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="view" aria-label="Vista 3D de la isla" tabindex="0"></canvas>
+
+    <header id="title">
+      <h1 id="name"></h1>
+      <p id="facts"></p>
+    </header>
+
+    <form id="controls">
+      <label for="seed">Semilla</label>
+      <input id="seed" autocomplete="off" spellcheck="false" maxlength="40" />
+      <button type="submit">Ver</button>
+      <button type="button" id="random" class="primary">Otra isla</button>
+      <button type="button" id="share">Copiar enlace</button>
+    </form>
+
+    <div id="turn">
+      <button type="button" data-turn="-1" aria-label="Girar a la izquierda">↺</button>
+      <button type="button" data-turn="1" aria-label="Girar a la derecha">↻</button>
+    </div>
+
+    <p id="help">Arrastra para moverte · botón derecho para girar · rueda para acercar · clic para ver el terreno</p>
+    <output id="info" hidden></output>
+    <div id="status" role="status">Levantando la isla…</div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

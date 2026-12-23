@@ -1,0 +1,297 @@
+import { BIOMES, Biome, classify, type RainBands } from './biomes';
+import { accumulate, computeDrainage, erode, traceRivers, type River } from './hydrology';
+import { createNoise, createRng, fbm, hash2, unitVector } from './random';
+
+export interface Island {
+  seed: number;
+  /** Lado de la malla, en celdas. y = 0 es el norte. */
+  size: number;
+  /** Altura: <= 0 mar, (0, 1] tierra. */
+  height: Float32Array;
+  /** Lluvia relativa. */
+  rain: Float32Array;
+  biome: Uint8Array;
+  /** Caudal acumulado, incluida la lluvia de toda la cuenca. */
+  flow: Float32Array;
+  receiver: Int32Array;
+  rivers: River[];
+  /** Árboles: x, y (celdas), tipo, escala, tono. */
+  trees: Float32Array;
+  /** Color del suelo RGBA con relieve sombreado; lado `colorSize`. */
+  color: Uint8ClampedArray<ArrayBuffer>;
+  colorSize: number;
+}
+
+export const enum Tree {
+  Palm,
+  Broadleaf,
+  Conifer,
+  Acacia,
+}
+export const TREE_STRIDE = 5;
+
+/** Dirección hacia el sol: x este, y sur (como la malla), z arriba. Compartida con la escena. */
+export const SUN: readonly [number, number, number] = [-0.56, -0.5, 0.66];
+/** Altura de la cumbre en unidades de lado de mapa. */
+export const PEAK = 0.09;
+
+export function generateIsland(seed: number, size = 512): Island {
+  const height = buildHeight(seed, size);
+  const rain = buildRain(height, size);
+
+  const net = computeDrainage(height, size, seed);
+  const flow = rain.slice();
+  accumulate(flow, net);
+  // Las depresiones interiores se han rellenado, así que lo que queda <= 0 es océano.
+
+  const land = Float32Array.from(net.order.subarray(net.seaCount), (i) => rain[i]).sort();
+  const at = (f: number) => land[Math.floor(land.length * f)];
+  // Umbrales por percentil: toda isla ofrece zonas secas y húmedas con las que jugar.
+  const bands: RainBands = { arid: at(0.18), dry: at(0.42), wet: at(0.7) };
+
+  const biome = new Uint8Array(size * size);
+  for (let i = 0; i < biome.length; i++) biome[i] = classify(height[i], rain[i], bands);
+
+  const rivers = traceRivers(flow, net, size, 0.03);
+  const trees = plantTrees(seed, height, biome, rivers, size);
+  const colorSize = size * 2;
+  const color = paintGround(seed, height, rain, bands, size, colorSize);
+  return { seed, size, height, rain, biome, flow, receiver: net.receiver, rivers, trees, color, colorSize };
+}
+
+function buildHeight(seed: number, size: number): Float32Array {
+  const noiseA = createNoise(seed);
+  const noiseB = createNoise(seed + 7);
+  const [c, s] = unitVector(createRng(seed + 3));
+  const half = size >> 1;
+
+  // 1. Forma y levantamiento tectónico a media resolución.
+  const h = new Float32Array(half * half);
+  const up = new Float32Array(half * half);
+  for (let y = 0; y < half; y++) {
+    for (let x = 0; x < half; x++) {
+      const i = y * half + x;
+      const u = (x / half) * 2 - 1;
+      const v = (y / half) * 2 - 1;
+      const wx = u + 0.4 * fbm(noiseB, u * 2 + 5, v * 2, 4);
+      const wy = v + 0.4 * fbm(noiseB, u * 2, v * 2 + 31, 4);
+      const a = (wx * c + wy * s) * 1.0;
+      const b = (-wx * s + wy * c) * 1.4;
+      // El último término asegura mar abierto en los bordes del mapa.
+      const rim = Math.max(0, Math.sqrt(u * u + v * v) - 0.75);
+      const shape = 0.72 - Math.sqrt(a * a + b * b) + 0.32 * fbm(noiseA, u * 3 + 3, v * 3, 5) - rim * 1.5;
+      const border = Math.min(x, y, half - 1 - x, half - 1 - y) < 3;
+      h[i] = border ? Math.min(-0.05, shape * 0.15) : shape * 0.15;
+      if (shape > 0) {
+        const ridge = 1 - Math.abs(fbm(noiseA, u * 1.7 + 50, v * 1.7, 3)) * 2.2;
+        up[i] = Math.min(1, shape * 3) * (0.22 + 1.2 * ridge * ridge);
+      }
+    }
+  }
+  erode(h, up, half, { iterations: 45, erodibility: 0.09, uplift: 0.02, diffusion: 0.05, salt: seed });
+
+  // 2. A resolución completa, con detalle fino que la erosión integra en el relieve.
+  const height = new Float32Array(size * size);
+  const uplift = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      const v = sample(h, half, x / 2, y / 2);
+      height[i] = v + (v > -0.05 ? 0.012 * fbm(noiseB, (x / size) * 40, (y / size) * 40, 3) : 0);
+      uplift[i] = sample(up, half, x / 2, y / 2);
+    }
+  }
+  erode(height, uplift, size, { iterations: 6, erodibility: 0.09, uplift: 0.02, diffusion: 0.04, salt: seed + 99 });
+
+  let max = 0;
+  for (const v of height) if (v > max) max = v;
+  for (let i = 0; i < height.length; i++) height[i] /= max;
+  return height;
+}
+
+/** Alisios del oeste: el aire se carga sobre el mar y descarga al subir las montañas. */
+function buildRain(height: Float32Array, n: number): Float32Array {
+  const scale = 512 / n;
+  let rain = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) {
+    let moisture = 1;
+    let previous = 0;
+    for (let x = 0; x < n; x++) {
+      const i = y * n + x;
+      const h = Math.max(0, height[i]);
+      if (h === 0) {
+        moisture = Math.min(1, moisture + 0.02 * scale);
+      } else {
+        const p = Math.min(moisture, moisture * (0.0025 * scale + Math.max(0, h - previous) * 1.6));
+        moisture -= p;
+        rain[i] = p * 160;
+      }
+      previous = h;
+    }
+  }
+  const radius = Math.round(7 / scale);
+  for (let pass = 0; pass < 3; pass++) {
+    rain = boxBlur(rain, n, radius, 1);
+    rain = boxBlur(rain, n, radius, n);
+  }
+  return rain;
+}
+
+function boxBlur(src: Float32Array, n: number, radius: number, step: 1 | number): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(n * n);
+  const line = step === 1 ? n : 1;
+  const width = 2 * radius + 1;
+  for (let l = 0; l < n; l++) {
+    let sum = 0;
+    // El borde del mapa es mar sin lluvia: fuera de rango cuenta como 0.
+    for (let k = -radius; k < n + radius; k++) {
+      if (k + radius < n) sum += src[l * line + (k + radius) * step];
+      if (k - radius - 1 >= 0) sum -= src[l * line + (k - radius - 1) * step];
+      if (k >= 0 && k < n) out[l * line + k * step] = Math.max(0, sum / width);
+    }
+  }
+  return out;
+}
+
+/** Muestreo bilineal con los bordes fijados. */
+export function sample(grid: Float32Array, n: number, x: number, y: number): number {
+  x = Math.min(Math.max(x, 0), n - 1.001);
+  y = Math.min(Math.max(y, 0), n - 1.001);
+  const i = x | 0;
+  const j = y | 0;
+  const f = x - i;
+  const g = y - j;
+  const k = j * n + i;
+  return (
+    (grid[k] * (1 - f) + grid[k + 1] * f) * (1 - g) + (grid[k + n] * (1 - f) + grid[k + n + 1] * f) * g
+  );
+}
+
+function plantTrees(
+  seed: number,
+  height: Float32Array,
+  biome: Uint8Array,
+  rivers: River[],
+  n: number,
+): Float32Array {
+  const rng = createRng(seed + 11);
+  const clearing = createNoise(seed + 13);
+  const wet = new Uint8Array(n * n);
+  for (const { points } of rivers) {
+    for (let k = 0; k < points.length; k += 3) {
+      const x = Math.round(points[k]);
+      const y = Math.round(points[k + 1]);
+      wet[y * n + x] = 1;
+    }
+  }
+  const step = (n / 512) * 1.6;
+  const trees: number[] = [];
+  for (let gy = 1; gy < n - 2; gy += step) {
+    for (let gx = 1; gx < n - 2; gx += step) {
+      const x = gx + rng() * step;
+      const y = gy + rng() * step;
+      const roll = rng();
+      const size = rng();
+      const tint = rng();
+      const i = (y | 0) * n + (x | 0);
+      const b = biome[i] as Biome;
+      let chance = BIOMES[b].trees;
+      if (chance === 0 || wet[i]) continue;
+      // Claros: agrupa los árboles en manchas en vez de repartirlos por igual.
+      chance *= 0.9 + 1.5 * clearing((x / n) * 38, (y / n) * 38);
+      const slope = Math.abs(height[i + 1] - height[i - 1]) + Math.abs(height[i + n] - height[i - n]);
+      if (slope * n > 24) chance *= 0.25;
+      if (roll > chance) continue;
+      const h = height[i];
+      let kind = Tree.Broadleaf;
+      if (b === Biome.Beach || (h < 0.035 && tint < 0.6 && b !== Biome.Arid)) kind = Tree.Palm;
+      else if (b === Biome.Arid || b === Biome.Savanna) kind = Tree.Acacia;
+      else if (b === Biome.Alpine || (b === Biome.MontaneForest && tint < 0.7)) kind = Tree.Conifer;
+      trees.push(x, y, kind, 0.7 + 0.6 * size, tint);
+    }
+  }
+  return Float32Array.from(trees);
+}
+
+function paintGround(
+  seed: number,
+  height: Float32Array,
+  rain: Float32Array,
+  bands: RainBands,
+  n: number,
+  m: number,
+): Uint8ClampedArray<ArrayBuffer> {
+  const shadow = castShadows(height, n);
+  const blurred = boxBlur(boxBlur(height, n, 5, 1), n, 5, n);
+  const mottle = createNoise(seed + 21);
+  const out = new Uint8ClampedArray(m * m * 4);
+  const k = n / m;
+  const rock = [128, 116, 100];
+  for (let py = 0; py < m; py++) {
+    for (let px = 0; px < m; px++) {
+      const o = (py * m + px) * 4;
+      const x = px * k;
+      const y = py * k;
+      const h = sample(height, n, x, y);
+      out[o + 3] = 255;
+      if (h < -0.6) {
+        [out[o], out[o + 1], out[o + 2]] = BIOMES[Biome.Ocean].color;
+        continue;
+      }
+      // Desplaza la consulta al azar para que los biomas se mezclen en vez de cortarse.
+      const cell = py * m + px;
+      const jitter = 5 * mottle(x * 0.11, y * 0.11);
+      const jx = x + (hash2(cell, 1) - 0.5) * 5 + jitter;
+      const jy = y + (hash2(cell, 2) - 0.5) * 5 + jitter;
+      const b = classify(
+        h > 0 ? h * (0.94 + 0.12 * hash2(cell, 3)) : h,
+        sample(rain, n, jx, jy),
+        bands,
+      );
+      let [r, g, bl] = BIOMES[b].color;
+
+      const gx = sample(height, n, x + 1, y) - sample(height, n, x - 1, y);
+      const gy = sample(height, n, x, y + 1) - sample(height, n, x, y - 1);
+      const slope = Math.sqrt(gx * gx + gy * gy) * n * PEAK * 0.5;
+      const bare = h > 0 ? Math.min(0.85, Math.max(0, (slope - (b >= Biome.Alpine ? 0.7 : 1.05)) * 1.3)) : 0;
+      r += (rock[0] - r) * bare;
+      g += (rock[1] - g) * bare;
+      bl += (rock[2] - bl) * bare;
+
+      // Oclusión: los fondos de valle quedan algo más oscuros que las crestas.
+      const cavity = Math.min(1.12, Math.max(0.72, 1 + (h - sample(blurred, n, x, y)) * 5));
+      const light = (0.62 + 0.38 * sample(shadow, n, x, y)) * cavity;
+      const grain = 1 + 0.09 * mottle(x * 0.35, y * 0.35) + 0.07 * (hash2(cell, 4) - 0.5);
+      const f = h > 0 ? light * grain : 1;
+      out[o] = r * f;
+      out[o + 1] = g * f;
+      out[o + 2] = bl * f;
+    }
+  }
+  return out;
+}
+
+/** Sombra proyectada por el relieve: 1 al sol, 0 en sombra, con penumbra. */
+function castShadows(height: Float32Array, n: number): Float32Array {
+  const [sx, sy, sz] = SUN;
+  const flat = Math.sqrt(sx * sx + sy * sy);
+  const dx = sx / flat;
+  const dy = sy / flat;
+  const rise = sz / flat / (n * PEAK);
+  const out = new Float32Array(n * n).fill(1);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const i = y * n + x;
+      if (height[i] <= 0) continue;
+      let lit = 1;
+      for (let d = 2, step = 1.5; d < n / 4; d += step, step *= 1.06) {
+        const ray = height[i] + rise * d;
+        if (ray > 1) break;
+        lit = Math.min(lit, 0.5 + ((ray - sample(height, n, x + dx * d, y + dy * d)) * 40) / Math.sqrt(d));
+        if (lit <= 0) break;
+      }
+      out[i] = Math.max(0, lit);
+    }
+  }
+  return boxBlur(boxBlur(out, n, 1, 1), n, 1, n);
+}
