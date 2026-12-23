@@ -42,7 +42,7 @@ export class IslandView {
     sun.diffuse = new Color3(1, 0.95, 0.84);
     createSky(this.scene, this.sun);
 
-    this.camera = new MapCamera(this.scene, canvas, () => this.island);
+    this.camera = new MapCamera(this.scene, canvas, () => this.island, (px, py) => this.pick(px, py));
     this.labels = new Labels(labels, this.scene, this.camera.camera);
     this.scene.onBeforeRenderObservable.add(() => {
       const eye = this.camera.camera.globalPosition;
@@ -82,8 +82,15 @@ export class IslandView {
 
   /** Celda de la malla bajo un punto de la pantalla, o null si es cielo o mar lejano. */
   cellAt(px: number, py: number): number | null {
-    const island = this.island;
-    if (!island) return null;
+    const point = this.pick(px, py);
+    if (!point || !this.island) return null;
+    const n = this.island.size;
+    return Math.round(toGridY(point.z, n)) * n + Math.round(toGridX(point.x, n));
+  }
+
+  /** Punto de la isla o del mar cercano bajo la pantalla. */
+  private pick(px: number, py: number): Vector3 | null {
+    if (!this.island) return null;
     const scale = 1 / this.engine.getHardwareScalingLevel();
     const ray = this.scene.createPickingRay(px * scale, py * scale, Matrix.Identity(), this.camera.camera);
     // Avanzar sobre el mapa de alturas es mucho más barato que probar 500.000 triángulos.
@@ -99,8 +106,7 @@ export class IslandView {
         const x = ray.origin.x + ray.direction.x * hi;
         const z = ray.origin.z + ray.direction.z * hi;
         if (Math.max(Math.abs(x), Math.abs(z)) > WORLD / 2) return null;
-        const n = island.size;
-        return Math.round(toGridY(z, n)) * n + Math.round(toGridX(x, n));
+        return new Vector3(x, ray.origin.y + ray.direction.y * hi, z);
       }
       previous = t;
     }
