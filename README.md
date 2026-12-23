@@ -61,15 +61,9 @@ Cambiar de estación no regenera nada: el material del suelo interpola entre est
 - **Mareas**: la altura 0 de la malla es la pleamar. En bajamar el mar desciende y descubre playas, bajíos y la cresta del coral.
 - **Desembarcos**: se busca ruta para una canoa, con su calado, desde mar abierto y en ambas mareas. Cada tramo de costa queda como accesible siempre, solo en pleamar, peligroso por el oleaje o inaccesible.
 
-## Siguientes pasos
+## Hacia dónde va
 
-- [x] Isla 3D navegable
-- [x] Niveles de zoom
-- [x] Estaciones, torrentes y crecidas
-- [x] Mareas y arrecife
-- [ ] Desembarco, exploración y niebla
-- [ ] Tribu: población, comida, madera y edificios
-- [ ] Ecología y construcción de la gran canoa
+La visión del juego, las ideas pendientes por vertical y las preguntas abiertas están en [docs/vision.md](docs/vision.md).
 
 ## `legacy/`
 
