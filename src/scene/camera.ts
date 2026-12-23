@@ -1,13 +1,15 @@
 import '@babylonjs/core/Culling/ray';
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
 import type { Island } from '../gen/island';
+import { classify, effectiveTurn, pair, turn, type Pair, type Point } from './gestures';
 import { surfaceAt, toWorldX, toWorldZ, WORLD } from './space';
 
 /** Más cerca, la cámara se mete entre las copas de los árboles. */
 const MIN_RADIUS = 6;
 const MAX_RADIUS = 460;
+const clampRadius = (radius: number) => Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, radius));
 
 /** Eventos propios de Safari, sin tipos en el DOM estándar. */
 interface SafariGesture extends Event {
@@ -16,12 +18,40 @@ interface SafariGesture extends Event {
   clientY: number;
 }
 
-/** Cámara de juego de estrategia: arrastrar desplaza, botón derecho gira, rueda acerca. */
+/** Radianes por píxel al girar e inclinar arrastrando. */
+const ROTATE_SPEED = 0.006;
+/** Cuánto tarda en pararse el mapa al soltarlo en movimiento. */
+const GLIDE = 5;
+
+/** Gesto con uno o dos punteros. `grab` es el punto del mapa que debe seguir bajo el dedo. */
+type Gesture =
+  | { kind: 'pan'; id: number; grab: Vector3 | null }
+  | { kind: 'rotate'; id: number; last: Point }
+  | {
+      kind: 'two';
+      ids: [number, number];
+      start: [Point, Point];
+      mode: 'tilt' | 'pinch' | null;
+      from: Pair;
+      radius: number;
+      alpha: number;
+      beta: number;
+      grab: Vector3 | null;
+    };
+
+/**
+ * Cámara de juego de estrategia: arrastrar desplaza, botón derecho gira, rueda acerca.
+ * Con los dedos: uno desplaza; dos acercan, giran o, a la par en vertical, inclinan.
+ */
 export class MapCamera {
   readonly camera: ArcRotateCamera;
   /** Giro mantenido desde los botones de pantalla: -1, 0 o 1. */
   turning = 0;
   private readonly keys = new Set<string>();
+  private readonly pointers = new Map<number, Point>();
+  private gesture: Gesture | null = null;
+  /** Velocidad del mapa, en unidades por segundo: sigue un poco al soltarlo. */
+  private readonly glide = { x: 0, z: 0 };
   /** Zoom en curso: distancia a la que se quiere llegar y punto del suelo que debe quedarse quieto. */
   private zoom: { radius: number; px: number; py: number; anchor: Vector3 | null } | null = null;
 
@@ -39,21 +69,13 @@ export class MapCamera {
     camera.upperRadiusLimit = MAX_RADIUS;
     camera.lowerBetaLimit = 0.05;
     camera.upperBetaLimit = 1.42;
-    camera.pinchDeltaPercentage = 0.006;
-    camera.panningInertia = 0.85;
-    camera.panningAxis = new Vector3(1, 0, 1);
-    camera.mapPanning = true;
-    camera.inputs.removeByType('ArcRotateCameraKeyboardMoveInput');
-    camera.inputs.removeByType('ArcRotateCameraMouseWheelInput');
-    camera.attachControl(true, false, 0);
-    // El mapa de entradas por defecto gira con el izquierdo, y esa regla ganaría al desplazamiento.
-    const rotate = camera.movement.input.getEntry('pointer', 'rotate', { modifiers: {} });
-    if (rotate && 'button' in rotate) rotate.button = 2;
+    // Sin attachControl: los controles de Babylon no dejan el punto agarrado bajo el dedo.
+    camera.inputs.clear();
     this.camera = camera;
     this.reset();
 
     this.listenZoom(canvas);
-    canvas.addEventListener('pointerdown', () => (this.zoom = null));
+    this.listenPointers(canvas);
     canvas.addEventListener('keydown', (e) => this.keys.add(e.code));
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
@@ -63,7 +85,7 @@ export class MapCamera {
   /** Acerca (factor < 1) o aleja la cámara manteniendo fijo el suelo bajo el punto dado. */
   zoomBy(factor: number, px: number, py: number): void {
     const from = this.zoom?.radius ?? this.camera.radius;
-    const radius = Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, from * factor));
+    const radius = clampRadius(from * factor);
     const same = this.zoom && Math.hypot(this.zoom.px - px, this.zoom.py - py) < 4;
     // Durante un mismo gesto se conserva el ancla: volver a buscarla acumularía deriva.
     this.zoom = same ? { ...this.zoom!, radius } : { radius, px, py, anchor: this.pick(px, py) };
@@ -99,9 +121,121 @@ export class MapCamera {
     gesture('gestureend', () => {});
   }
 
+  private listenPointers(canvas: HTMLCanvasElement): void {
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('pointerdown', (e) => {
+      this.zoom = null;
+      this.glide.x = this.glide.z = 0;
+      const mouse = e.pointerType === 'mouse';
+      if (mouse && e.button !== 0 && e.button !== 2) return;
+      canvas.setPointerCapture(e.pointerId);
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (mouse && (e.button === 2 || e.ctrlKey)) {
+        this.gesture = { kind: 'rotate', id: e.pointerId, last: { x: e.clientX, y: e.clientY } };
+      } else {
+        this.regrab();
+      }
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      const p = this.pointers.get(e.pointerId);
+      if (p) [p.x, p.y] = [e.clientX, e.clientY];
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      canvas.addEventListener(type, (e) => {
+        if (!this.pointers.delete(e.pointerId)) return;
+        const panned = this.gesture?.kind === 'pan';
+        this.regrab();
+        // Solo un arrastre simple sigue deslizando; al acabar un pellizco sobraría.
+        if (!panned || this.gesture) this.glide.x = this.glide.z = 0;
+      });
+    }
+  }
+
+  /** Empieza el gesto que toca según los punteros apoyados. */
+  private regrab(): void {
+    const [first, second] = [...this.pointers];
+    if (!first) {
+      this.gesture = null;
+    } else if (!second) {
+      this.gesture = { kind: 'pan', id: first[0], grab: this.grabAt(first[1]) };
+    } else {
+      const { radius, alpha, beta } = this.camera;
+      const from = pair(first[1], second[1]);
+      this.gesture = {
+        kind: 'two', ids: [first[0], second[0]], start: [{ ...first[1] }, { ...second[1] }],
+        mode: null, from, radius, alpha, beta, grab: this.grabAt(from.middle),
+      };
+    }
+  }
+
+  private grabAt({ x, y }: Point): Vector3 | null {
+    return this.pick(x, y) ?? this.onPlane({ x, y }, this.camera.target.y);
+  }
+
+  /** Dónde corta el rayo de la pantalla un plano horizontal; null si apunta al cielo o casi. */
+  private onPlane({ x, y }: Point, height: number): Vector3 | null {
+    const { camera } = this;
+    const scale = 1 / camera.getEngine().getHardwareScalingLevel();
+    const { origin, direction } = camera.getScene().createPickingRay(x * scale, y * scale, Matrix.Identity(), camera);
+    if (direction.y > -0.03 || origin.y <= height) return null;
+    return origin.add(direction.scale((height - origin.y) / direction.y));
+  }
+
+  /** Mueve la cámara para que el punto agarrado quede bajo el puntero. */
+  private hold(grab: Vector3 | null, at: Point, dt: number): void {
+    const now = grab && this.onPlane(at, grab.y);
+    if (!grab || !now) return;
+    const { target, radius } = this.camera;
+    let [dx, dz] = [grab.x - now.x, grab.z - now.z];
+    // Cerca del horizonte un píxel son kilómetros: se limita el salto.
+    const cap = Math.min(1, radius / Math.max(1e-6, Math.hypot(dx, dz)));
+    [dx, dz] = [dx * cap, dz * cap];
+    target.x += dx;
+    target.z += dz;
+    const blend = 1 - Math.exp(-dt * 18);
+    this.glide.x += (dx / dt - this.glide.x) * blend;
+    this.glide.z += (dz / dt - this.glide.z) * blend;
+  }
+
+  private applyGesture(dt: number): void {
+    const { camera, gesture, pointers } = this;
+    if (!gesture) {
+      const { glide } = this;
+      camera.target.x += glide.x * dt;
+      camera.target.z += glide.z * dt;
+      const decay = Math.exp(-dt * GLIDE);
+      glide.x *= decay;
+      glide.z *= decay;
+    } else if (gesture.kind === 'pan') {
+      this.hold(gesture.grab, pointers.get(gesture.id)!, dt);
+    } else if (gesture.kind === 'rotate') {
+      const { x, y } = pointers.get(gesture.id)!;
+      camera.alpha -= (x - gesture.last.x) * ROTATE_SPEED;
+      this.tilt(camera.beta - (y - gesture.last.y) * ROTATE_SPEED);
+      gesture.last = { x, y };
+    } else {
+      const [a, b] = gesture.ids.map((id) => pointers.get(id)!);
+      gesture.mode ??= classify(...gesture.start, a, b);
+      const now = pair(a, b);
+      if (gesture.mode === 'tilt') {
+        this.tilt(gesture.beta - (now.middle.y - gesture.from.middle.y) * ROTATE_SPEED);
+      } else if (gesture.mode === 'pinch') {
+        camera.radius = clampRadius((gesture.radius * gesture.from.distance) / now.distance);
+        camera.alpha = gesture.alpha + effectiveTurn(turn(gesture.from.angle, now.angle));
+        this.hold(gesture.grab, now.middle, dt);
+      }
+    }
+  }
+
+  private tilt(beta: number): void {
+    const { camera } = this;
+    camera.beta = Math.min(camera.upperBetaLimit!, Math.max(camera.lowerBetaLimit!, beta));
+  }
+
   reset(): void {
     const { camera } = this;
     this.zoom = null;
+    this.glide.x = this.glide.z = 0;
     camera.alpha = -Math.PI / 2 - 0.35;
     camera.beta = 0.86;
     // En pantallas verticales hay que alejarse para que quepa la isla.
@@ -149,10 +283,6 @@ export class MapCamera {
       }
     }
 
-    // Escala el desplazamiento con el zoom: el mapa sigue al cursor a cualquier distancia.
-    const pixels = camera.getEngine().getRenderHeight() * camera.getEngine().getHardwareScalingLevel();
-    camera.panningSensibility = pixels / (2 * Math.tan(camera.fov / 2) * camera.radius * (1 - camera.panningInertia));
-
     camera.alpha += (axis(['KeyQ'], ['KeyE']) + this.turning) * dt * 1.4;
     const right = axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
     const ahead = axis(['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']);
@@ -160,6 +290,7 @@ export class MapCamera {
     const [c, s] = [Math.cos(camera.alpha), Math.sin(camera.alpha)];
     camera.target.x += (-c * ahead - s * right) * step;
     camera.target.z += (-s * ahead + c * right) * step;
+    this.applyGesture(Math.max(dt, 0.001));
 
     const limit = WORLD * 0.42;
     camera.target.x = Math.min(limit, Math.max(-limit, camera.target.x));

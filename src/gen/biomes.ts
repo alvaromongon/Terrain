@@ -9,6 +9,8 @@ export const enum Biome {
   CloudForest,
   Alpine,
   Snow,
+  Mangrove,
+  Lava,
 }
 
 export interface BiomeInfo {
@@ -29,6 +31,8 @@ export const BIOMES: readonly BiomeInfo[] = [
   { name: 'Bosque nuboso', color: [54, 98, 66], trees: 0.85 },
   { name: 'Alta montaña', color: [142, 134, 118], trees: 0.015 },
   { name: 'Nieve', color: [242, 245, 248], trees: 0 },
+  { name: 'Manglar', color: [74, 104, 66], trees: 0.8 },
+  { name: 'Campo de lava', color: [74, 66, 64], trees: 0 },
 ];
 
 export interface RainBands {
@@ -43,15 +47,18 @@ export const PEAK_METERS = 2400;
 /** Temperatura media en °C; `height` normalizada: 0 costa, 1 cumbre. */
 export const temperature = (height: number) => 27 - 24 * height;
 
-export function classify(height: number, rain: number, bands: RainBands): Biome {
+/** `ash`: de 0 a 1, cercanía a un cráter activo. */
+export function classify(height: number, rain: number, bands: RainBands, ash = 0): Biome {
   if (height <= 0) return Biome.Ocean;
   const t = temperature(height);
-  if (t < 7.5) return Biome.Snow;
-  if (t < 12.5) return Biome.Alpine;
-  if (height < 0.01) return Biome.Beach;
+  if (ash > 0.5) return Biome.Lava;
+  if (t < 7) return Biome.Snow;
+  if (t < 14.5) return Biome.Alpine;
+  if (height < 0.012 && rain >= bands.wet) return Biome.Mangrove;
+  if (height < 0.004) return Biome.Beach;
   if (rain < bands.arid) return Biome.Arid;
   if (rain < bands.dry) return Biome.Savanna;
-  const cool = t < 19.5;
+  const cool = t < 22.5;
   if (rain < bands.wet) return cool ? Biome.MontaneForest : Biome.Woodland;
   return cool ? Biome.CloudForest : Biome.Rainforest;
 }

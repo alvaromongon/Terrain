@@ -1,6 +1,6 @@
 import type { River } from './hydrology';
 import type { Island } from './island';
-import { createNoise, fbm } from './random';
+import { createNoise, fbm, type Noise2 } from './random';
 
 /** Cuánto baja el mar entre pleamar y bajamar. La altura 0 de la malla es la pleamar. */
 export const TIDE_RANGE = 0.008;
@@ -149,11 +149,11 @@ export function buildSeaFloor(
       height[i] = Math.min(-0.0005, sum / 9);
     }
   }
-  carvePasses(height, flow, rivers, reef, n);
+  carvePasses(height, flow, rivers, reef, shape, n);
   return { reef, swell };
 }
 
-function carvePasses(height: Float32Array, flow: Float32Array, rivers: River[], reef: Float32Array, n: number): void {
+function carvePasses(height: Float32Array, flow: Float32Array, rivers: River[], reef: Float32Array, bend: Noise2, n: number): void {
   const scale = n / 512;
   const open = flood(n, border(n), (i) => height[i] < -OPEN_SEA);
   const starts: number[] = [];
@@ -175,21 +175,28 @@ function carvePasses(height: Float32Array, flow: Float32Array, rivers: River[], 
     if (apart) chosen.push(cell);
   }
 
-  const reach = Math.ceil(4 * scale);
+  const dig = (x: number, y: number, width: number, depth: number) => {
+    const reach = Math.ceil(width * scale);
+    for (let py = Math.max(0, y - reach); py <= Math.min(n - 1, y + reach); py++) {
+      for (let px = Math.max(0, x - reach); px <= Math.min(n - 1, x + reach); px++) {
+        const j = py * n + px;
+        if (height[j] > 0) continue;
+        const clear = 1 - smoothstep(width * 0.4, width, Math.sqrt((px - x) * (px - x) + (py - y) * (py - y)) / scale);
+        height[j] = Math.min(height[j], -depth * clear);
+        reef[j] = Math.min(reef[j], 1 - clear);
+      }
+    }
+  };
   for (const mouth of chosen) {
-    for (let i = mouth; ; i = route[i]) {
+    let steps = 0;
+    for (let i = mouth; ; i = route[i], steps++) {
       const x = i % n;
       const y = (i / n) | 0;
-      for (let dy = -reach; dy <= reach; dy++) {
-        for (let dx = -reach; dx <= reach; dx++) {
-          if (x + dx < 0 || x + dx >= n || y + dy < 0 || y + dy >= n) continue;
-          const j = i + dy * n + dx;
-          if (height[j] > 0) continue;
-          const clear = 1 - smoothstep(1.6, 4, Math.sqrt(dx * dx + dy * dy) / scale);
-          height[j] = Math.min(height[j], -0.036 * clear);
-          reef[j] = Math.min(reef[j], 1 - clear);
-        }
-      }
+      // La ruta más corta es una recta: lo justo para pasar, y el canal ancho serpentea alrededor.
+      dig(x, y, 3, 0.018);
+      const sway = 9 * scale * Math.min(1, steps / (10 * scale));
+      const [u, v] = [(x / n) * 11, (y / n) * 11];
+      dig(Math.round(x + sway * bend(u + 80, v)), Math.round(y + sway * bend(u, v + 80)), 4.5, 0.032);
       if (route[i] === i) break;
     }
   }
