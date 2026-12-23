@@ -1,5 +1,5 @@
 import { BIOMES, Biome, classify, type RainBands } from './biomes';
-import { accumulate, computeDrainage, erode, traceRivers, type River } from './hydrology';
+import { accumulate, buildRiverField, computeDrainage, erode, riverDistance, traceRivers, type River } from './hydrology';
 import { createNoise, createRng, fbm, hash2, unitVector } from './random';
 
 export interface Island {
@@ -15,6 +15,8 @@ export interface Island {
   flow: Float32Array;
   receiver: Int32Array;
   rivers: River[];
+  /** Distancia a la orilla del río más cercano, lado `size * RIVER_FIELD_SCALE`. Ver `riverDistance`. */
+  riverField: Uint8Array<ArrayBuffer>;
   /** Árboles: x, y (celdas), tipo, escala, tono. */
   trees: Float32Array;
   /** Color del suelo RGBA con relieve sombreado; lado `colorSize`. */
@@ -53,10 +55,11 @@ export function generateIsland(seed: number, size = 512): Island {
   for (let i = 0; i < biome.length; i++) biome[i] = classify(height[i], rain[i], bands);
 
   const rivers = traceRivers(flow, net, size, 0.03);
-  const trees = plantTrees(seed, height, biome, rivers, size);
+  const riverField = buildRiverField(rivers, size);
+  const trees = plantTrees(seed, height, biome, riverField, size);
   const colorSize = size * 2;
   const color = paintGround(seed, height, rain, bands, size, colorSize);
-  return { seed, size, height, rain, biome, flow, receiver: net.receiver, rivers, trees, color, colorSize };
+  return { seed, size, height, rain, biome, flow, receiver: net.receiver, rivers, riverField, trees, color, colorSize };
 }
 
 function buildHeight(seed: number, size: number): Float32Array {
@@ -171,19 +174,11 @@ function plantTrees(
   seed: number,
   height: Float32Array,
   biome: Uint8Array,
-  rivers: River[],
+  riverField: Uint8Array,
   n: number,
 ): Float32Array {
   const rng = createRng(seed + 11);
   const clearing = createNoise(seed + 13);
-  const wet = new Uint8Array(n * n);
-  for (const { points } of rivers) {
-    for (let k = 0; k < points.length; k += 3) {
-      const x = Math.round(points[k]);
-      const y = Math.round(points[k + 1]);
-      wet[y * n + x] = 1;
-    }
-  }
   const step = (n / 512) * 1.6;
   const trees: number[] = [];
   for (let gy = 1; gy < n - 2; gy += step) {
@@ -196,7 +191,7 @@ function plantTrees(
       const i = (y | 0) * n + (x | 0);
       const b = biome[i] as Biome;
       let chance = BIOMES[b].trees;
-      if (chance === 0 || wet[i]) continue;
+      if (chance === 0 || riverDistance(riverField, n, x, y) < 0.35) continue;
       // Claros: agrupa los árboles en manchas en vez de repartirlos por igual.
       chance *= 0.9 + 1.5 * clearing((x / n) * 38, (y / n) * 38);
       const slope = Math.abs(height[i + 1] - height[i - 1]) + Math.abs(height[i + n] - height[i - n]);

@@ -213,3 +213,61 @@ export function traceRivers(flow: Float32Array, net: Drainage, n: number, share:
   }
   return rivers;
 }
+
+/** Puntos del campo de ríos por celda: con menos, los arroyos finos se cortarían en cuentas. */
+export const RIVER_FIELD_SCALE = 4;
+/** Alcance del campo en celdas; más lejos satura. */
+export const RIVER_FIELD_REACH = 2;
+
+/** Ancho del cauce en celdas para un caudal relativo. */
+export const riverWidth = (flow: number) => 0.45 + 1.9 * flow;
+
+/**
+ * Distancia con signo a la orilla (negativa dentro del agua), en 8 bits con 128 en la orilla.
+ * Interpolada, da un borde nítido a cualquier zoom, cosa que un río pintado no consigue.
+ */
+export function buildRiverField(rivers: River[], n: number): Uint8Array<ArrayBuffer> {
+  const m = n * RIVER_FIELD_SCALE;
+  const field = new Uint8Array(m * m).fill(255);
+  for (const { points } of rivers) {
+    for (let k = 3; k < points.length; k += 3) {
+      const [ax, ay, aw] = [points[k - 3], points[k - 2], riverWidth(points[k - 1]) / 2];
+      const [bx, by, bw] = [points[k], points[k + 1], riverWidth(points[k + 2]) / 2];
+      const reach = RIVER_FIELD_REACH + Math.max(aw, bw);
+      const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach) * RIVER_FIELD_SCALE));
+      const x1 = Math.min(m - 1, Math.ceil((Math.max(ax, bx) + reach) * RIVER_FIELD_SCALE));
+      const y0 = Math.max(0, Math.floor((Math.min(ay, by) - reach) * RIVER_FIELD_SCALE));
+      const y1 = Math.min(m - 1, Math.ceil((Math.max(ay, by) + reach) * RIVER_FIELD_SCALE));
+      const [dx, dy] = [bx - ax, by - ay];
+      const length2 = dx * dx + dy * dy || 1;
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const px = x / RIVER_FIELD_SCALE - ax;
+          const py = y / RIVER_FIELD_SCALE - ay;
+          const t = Math.min(1, Math.max(0, (px * dx + py * dy) / length2));
+          const ex = px - t * dx;
+          const ey = py - t * dy;
+          const d = Math.sqrt(ex * ex + ey * ey) - (aw + (bw - aw) * t);
+          const v = Math.min(255, Math.max(0, Math.round(128 + (d / RIVER_FIELD_REACH) * 127)));
+          if (v < field[y * m + x]) field[y * m + x] = v;
+        }
+      }
+    }
+  }
+  return field;
+}
+
+/** Distancia a la orilla en celdas, negativa dentro del río. */
+export function riverDistance(field: Uint8Array, n: number, x: number, y: number): number {
+  const m = n * RIVER_FIELD_SCALE;
+  const fx = Math.min(Math.max(x * RIVER_FIELD_SCALE, 0), m - 1.001);
+  const fy = Math.min(Math.max(y * RIVER_FIELD_SCALE, 0), m - 1.001);
+  const i = fx | 0;
+  const j = fy | 0;
+  const u = fx - i;
+  const v = fy - j;
+  const k = j * m + i;
+  const value =
+    (field[k] * (1 - u) + field[k + 1] * u) * (1 - v) + (field[k + m] * (1 - u) + field[k + m + 1] * u) * v;
+  return ((value - 128) / 127) * RIVER_FIELD_REACH;
+}

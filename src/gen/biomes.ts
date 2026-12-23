@@ -37,6 +37,9 @@ export interface RainBands {
   wet: number;
 }
 
+/** Altitud de la cumbre más alta. */
+export const PEAK_METERS = 2400;
+
 /** Temperatura media en °C; `height` normalizada: 0 costa, 1 cumbre. */
 export const temperature = (height: number) => 27 - 24 * height;
 

@@ -30,9 +30,26 @@ npm run dev
 
 La generación corre en un Web Worker y no depende de Babylon.js, que solo se usa en `src/scene`. En `src/gen` no se usan `Math.sin`, `Math.pow` y similares: su resultado puede variar entre navegadores y romper la reproducibilidad.
 
+## Niveles de zoom
+
+La isla se divide en bloques de 32×32 celdas (`src/scene/chunks.ts`) y cada uno usa el nivel que toca según su distancia a la cámara:
+
+| Distancia | Terreno | Vegetación | Mapa |
+|---|---|---|---|
+| Lejos | Media resolución | Árboles simplificados | Cumbres y ríos principales |
+| Media | Malla base (80 m) | Árboles completos | Todos los nombres |
+| Cerca | Hasta 20 m, con relieve fino | Hierba, arbustos y rocas | Sin nombres |
+
+El detalle cercano se calcula al acercarse, en el worker y a partir de la semilla. Es **solo visual**: las reglas del juego usan siempre la malla base (`Island`).
+
+Para medir el rendimiento, pulsa `F` sobre el mapa o añade `?fps` a la dirección, antes de `#`.
+
 ## Siguientes pasos
 
 - [x] Isla 3D navegable
+- [x] Niveles de zoom
+- [ ] Estaciones, torrentes y crecidas
+- [ ] Mareas y arrecife
 - [ ] Desembarco, exploración y niebla
 - [ ] Tribu: población, comida, madera y edificios
 - [ ] Ecología y construcción de la gran canoa

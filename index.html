@@ -11,6 +11,8 @@
   <body>
     <canvas id="view" aria-label="Vista 3D de la isla" tabindex="0"></canvas>
 
+    <div id="labels" aria-hidden="true"></div>
+
     <header id="title">
       <h1 id="name"></h1>
       <p id="facts"></p>
@@ -29,7 +31,8 @@
       <button type="button" data-turn="1" aria-label="Girar a la derecha">↻</button>
     </div>
 
-    <p id="help">Arrastra para moverte · botón derecho para girar · rueda para acercar · clic para ver el terreno</p>
+    <p id="help">Arrastra para moverte · botón derecho para girar · rueda para ver más de cerca · clic para ver el terreno</p>
+    <p id="meter" hidden></p>
     <output id="info" hidden></output>
     <div id="status" role="status">Levantando la isla…</div>
 

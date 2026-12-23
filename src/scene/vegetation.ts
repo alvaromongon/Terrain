@@ -6,45 +6,232 @@ import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder'
 import { CreateIcoSphere } from '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import type { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
-import { sample, TREE_STRIDE, type Island } from '../gen/island';
-import { elevation, toWorldX, toWorldZ } from './space';
+import { riverDistance } from '../gen/hydrology';
+import { TREE_STRIDE, type Island } from '../gen/island';
+import { createRng } from '../gen/random';
+import { CHUNK, chunkVisible, DetailedGround } from './chunks';
+import { toWorldX, toWorldZ, WORLD } from './space';
 
 type Rgb = [number, number, number];
 const BARK: Rgb = [0.42, 0.32, 0.23];
 
-/** Un bosque por especie: un solo draw call cada uno mediante thin instances. */
-export function createVegetation(island: Island, scene: Scene): Mesh[] {
-  const { trees, height, size: n } = island;
-  const material = new StandardMaterial('trees', scene);
-  material.specularColor = Color3.Black();
+/** Distancia hasta la que se ven árboles completos, y hasta la que aparece el sotobosque. */
+const FULL_RANGE = 36;
+const UNDERGROWTH_RANGE = 20;
 
-  const species = [palm(scene), broadleaf(scene), conifer(scene), acacia(scene)];
-  return species.map((mesh, kind) => {
-    const matrices: number[] = [];
-    const colors: number[] = [];
-    for (let t = 0; t < trees.length; t += TREE_STRIDE) {
-      if (trees[t + 2] !== kind) continue;
-      const [gx, gy] = [trees[t], trees[t + 1]];
-      const s = trees[t + 3] * 0.62;
-      const tint = trees[t + 4];
-      const c = Math.cos(tint * 40) * s;
-      const d = Math.sin(tint * 40) * s;
-      const y = elevation(sample(height, n, gx, gy)) - 0.04;
-      matrices.push(c, 0, -d, 0, 0, s * (0.85 + 0.3 * tint), 0, 0, d, 0, c, 0, toWorldX(gx, n), y, toWorldZ(gy, n), 1);
-      const light = 0.8 + 0.4 * ((tint * 7) % 1);
-      colors.push(light * (0.92 + 0.2 * tint), light, light * 0.95, 1);
-    }
-    mesh.material = material;
-    mesh.isPickable = false;
-    if (matrices.length === 0) {
+const enum Plant {
+  Grass,
+  Bush,
+  Rock,
+}
+
+/** Instancias de un modelo en un bloque: matriz (16) y color (4) por instancia. */
+interface Batch {
+  matrices: Float32Array;
+  colors: Float32Array;
+}
+const EMPTY: Batch = { matrices: new Float32Array(0), colors: new Float32Array(0) };
+
+interface Plot {
+  cx: number;
+  cy: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Por especie. */
+  trees: Batch[];
+  undergrowth: Batch[] | null;
+  /** 0 árboles simples, 1 completos, 2 con sotobosque. */
+  detail: number;
+}
+
+/** Vegetación por bloques; cada modelo es un solo draw call con todos los bloques que lo usan. */
+export class Vegetation {
+  private readonly plots: Plot[] = [];
+  private readonly simple: Mesh[];
+  private readonly full: Mesh[];
+  private readonly undergrowth: Mesh[];
+  private readonly material: StandardMaterial;
+  private readonly ground: DetailedGround;
+  private dirty = true;
+
+  constructor(private readonly island: Island, scene: Scene) {
+    this.ground = new DetailedGround(island);
+    this.material = new StandardMaterial('trees', scene);
+    this.material.specularColor = Color3.Black();
+    this.full = [palm(scene, 7), broadleaf(scene), conifer(scene), acacia(scene)];
+    this.simple = [
+      palm(scene, 4),
+      build('broadleaf-far', [blob(scene, 0.68, 0.95, [0.08, 0.95, 0.03], [0.28, 0.48, 0.21])]),
+      build('conifer-far', [cone(scene, 0.95, 1.5, 0.95, [0.22, 0.39, 0.26])]),
+      build('acacia-far', [blob(scene, 0.62, 0.42, [0, 0.75, 0], [0.49, 0.53, 0.25])]),
+    ];
+    this.undergrowth = [grass(scene), bush(scene), rock(scene)];
+    for (const mesh of [...this.full, ...this.simple, ...this.undergrowth]) {
+      mesh.material = this.material;
+      mesh.isPickable = false;
+      // Las instancias cambian a menudo: recalcular su caja cada vez sale más caro que dibujarlas.
+      mesh.alwaysSelectAsActiveMesh = true;
+      mesh.doNotSyncBoundingInfo = true;
       mesh.setEnabled(false);
-      return mesh;
     }
-    mesh.thinInstanceSetBuffer('matrix', new Float32Array(matrices), 16, true);
-    mesh.thinInstanceSetBuffer('color', new Float32Array(colors), 4, true);
-    return mesh;
-  });
+    this.plant();
+  }
+
+  update(eye: Vector3): void {
+    let built = false;
+    for (const plot of this.plots) {
+      const half = (CHUNK / this.island.size) * WORLD * 0.5;
+      const dx = Math.max(Math.abs(eye.x - plot.x) - half, 0);
+      const dz = Math.max(Math.abs(eye.z - plot.z) - half, 0);
+      const distance = Math.hypot(dx, dz, Math.max(eye.y - plot.y, 0));
+      const slack = (level: number) => (plot.detail >= level ? 1.15 : 1);
+      let detail = distance < FULL_RANGE * slack(1) ? 1 : 0;
+      if (distance < UNDERGROWTH_RANGE * slack(2)) {
+        // Como mucho un bloque nuevo por fotograma, para no dar tirones.
+        if (!plot.undergrowth && !built) {
+          plot.undergrowth = this.growUndergrowth(plot.cx, plot.cy);
+          built = true;
+        }
+        if (plot.undergrowth) detail = 2;
+      }
+      if (detail !== plot.detail) {
+        plot.detail = detail;
+        this.dirty = true;
+      }
+    }
+    if (!this.dirty) return;
+    this.dirty = false;
+    const near = this.plots.filter((p) => p.detail > 0);
+    const far = this.plots.filter((p) => p.detail === 0);
+    const lush = this.plots.filter((p) => p.detail === 2);
+    this.full.forEach((mesh, k) => fill(mesh, near.map((p) => p.trees[k])));
+    this.simple.forEach((mesh, k) => fill(mesh, far.map((p) => p.trees[k])));
+    this.undergrowth.forEach((mesh, k) => fill(mesh, lush.map((p) => p.undergrowth![k])));
+  }
+
+  dispose(): void {
+    for (const mesh of [...this.full, ...this.simple, ...this.undergrowth]) mesh.dispose();
+    this.material.dispose();
+  }
+
+  private plant(): void {
+    const { trees, size: n } = this.island;
+    const plots = new Map<number, BatchBuilder[]>();
+    const side = Math.ceil(n / CHUNK);
+    for (let t = 0; t < trees.length; t += TREE_STRIDE) {
+      const [gx, gy, kind, scale, tint] = trees.subarray(t, t + TREE_STRIDE);
+      const key = Math.floor(gy / CHUNK) * side + Math.floor(gx / CHUNK);
+      if (!plots.has(key)) plots.set(key, [0, 1, 2, 3].map(() => new BatchBuilder()));
+      const light = 0.8 + 0.4 * ((tint * 7) % 1);
+      plots.get(key)![kind].add(
+        toWorldX(gx, n), this.ground.at(gx, gy) - 0.05, toWorldZ(gy, n),
+        tint * 40, scale * 0.62, 0.85 + 0.3 * tint,
+        [light * (0.92 + 0.2 * tint), light, light * 0.95],
+      );
+    }
+    // También los bloques sin árboles pueden tener hierba y rocas.
+    for (let cy = 0; cy < side; cy++) {
+      for (let cx = 0; cx < side; cx++) {
+        if (!chunkVisible(this.island, cx, cy)) continue;
+        const [mx, my] = [(cx + 0.5) * CHUNK, (cy + 0.5) * CHUNK];
+        this.plots.push({
+          cx, cy, x: toWorldX(mx, n), y: Math.max(0, this.ground.base(Math.round(mx), Math.round(my))), z: toWorldZ(my, n),
+          trees: plots.get(cy * side + cx)?.map((b) => b.finish()) ?? [EMPTY, EMPTY, EMPTY, EMPTY],
+          undergrowth: null, detail: 0,
+        });
+      }
+    }
+  }
+
+  private growUndergrowth(cx: number, cy: number): Batch[] {
+    const { island, ground } = this;
+    const n = island.size;
+    const rng = createRng(island.seed ^ Math.imul(cy * 64 + cx + 1, 0x9e3779b1));
+    const batches = [new BatchBuilder(), new BatchBuilder(), new BatchBuilder()];
+    for (let k = 0; k < CHUNK * CHUNK * 3; k++) {
+      const x = (cx + rng()) * CHUNK;
+      const y = (cy + rng()) * CHUNK;
+      const [roll, size, tint, turn] = [rng(), rng(), rng(), rng()];
+      if (x >= n - 2 || y >= n - 2) continue;
+      const i = (y | 0) * n + (x | 0);
+      if (island.height[i] <= 0.002) continue;
+      const growth = GROWTH[island.biome[i]];
+      const a = ground.base(x | 0, y | 0);
+      const steep = Math.abs(ground.base((x | 0) + 1, y | 0) - a) + Math.abs(ground.base(x | 0, (y | 0) + 1) - a) > 0.42;
+      const rocks = growth.rock + (steep ? 0.12 : 0);
+      let kind: Plant;
+      if (roll < rocks) kind = Plant.Rock;
+      else if (steep) continue;
+      else if (roll < rocks + growth.bush) kind = Plant.Bush;
+      else if (roll < rocks + growth.bush + growth.grass) kind = Plant.Grass;
+      else continue;
+      const bank = riverDistance(island.riverField, n, x, y);
+      if (kind === Plant.Rock ? bank < -0.3 : bank < 0.15) continue;
+
+      const light = 0.8 + 0.4 * tint;
+      const color: Rgb = kind === Plant.Rock ? [light, light, light] : mul(growth.tone, light);
+      const scale = kind === Plant.Rock ? 0.05 + 0.2 * size * size * size : kind === Plant.Bush ? 0.1 + 0.13 * size : 0.09 + 0.08 * size;
+      batches[kind].add(toWorldX(x, n), ground.at(x, y) - 0.01, toWorldZ(y, n), turn * 6.28, scale, 0.75 + 0.5 * tint, color);
+    }
+    return batches.map((b) => b.finish());
+  }
+}
+
+interface Growth {
+  grass: number;
+  bush: number;
+  rock: number;
+  tone: Rgb;
+}
+const growth = (grass: number, bush: number, rock: number, tone: Rgb): Growth => ({ grass, bush, rock, tone });
+/** Sotobosque por bioma, en el orden de `Biome`. */
+const GROWTH: readonly Growth[] = [
+  growth(0, 0, 0, [1, 1, 1]),
+  growth(0.02, 0.01, 0.03, [0.62, 0.68, 0.36]),
+  growth(0.08, 0.03, 0.06, [0.72, 0.66, 0.38]),
+  growth(0.6, 0.04, 0.02, [0.7, 0.68, 0.32]),
+  growth(0.5, 0.12, 0.015, [0.42, 0.54, 0.24]),
+  growth(0.3, 0.35, 0.01, [0.22, 0.44, 0.18]),
+  growth(0.45, 0.12, 0.03, [0.36, 0.5, 0.27]),
+  growth(0.3, 0.3, 0.02, [0.22, 0.42, 0.24]),
+  growth(0.06, 0.01, 0.1, [0.5, 0.52, 0.38]),
+  growth(0, 0, 0.03, [1, 1, 1]),
+];
+const mul = (c: Rgb, f: number): Rgb => [c[0] * f, c[1] * f, c[2] * f];
+
+class BatchBuilder {
+  private readonly matrices: number[] = [];
+  private readonly colors: number[] = [];
+
+  add(x: number, y: number, z: number, angle: number, scale: number, stretch: number, color: Rgb): void {
+    const c = Math.cos(angle) * scale;
+    const s = Math.sin(angle) * scale;
+    this.matrices.push(c, 0, -s, 0, 0, scale * stretch, 0, 0, s, 0, c, 0, x, y, z, 1);
+    this.colors.push(...color, 1);
+  }
+
+  finish(): Batch {
+    return { matrices: Float32Array.from(this.matrices), colors: Float32Array.from(this.colors) };
+  }
+}
+
+function fill(mesh: Mesh, batches: Batch[]): void {
+  const count = batches.reduce((sum, b) => sum + b.matrices.length / 16, 0);
+  mesh.setEnabled(count > 0);
+  if (count === 0) return;
+  const matrices = new Float32Array(count * 16);
+  const colors = new Float32Array(count * 4);
+  let o = 0;
+  for (const b of batches) {
+    matrices.set(b.matrices, o * 16);
+    colors.set(b.colors, o * 4);
+    o += b.matrices.length / 16;
+  }
+  mesh.thinInstanceSetBuffer('matrix', matrices, 16, true);
+  mesh.thinInstanceSetBuffer('color', colors, 4, true);
 }
 
 function build(name: string, parts: [Mesh, Rgb][]): Mesh {
@@ -78,6 +265,7 @@ function broadleaf(scene: Scene): Mesh {
     trunk(scene, 0.7, 0.16),
     blob(scene, 0.62, 0.85, [0, 1.0, 0], [0.27, 0.46, 0.2]),
     blob(scene, 0.42, 0.85, [0.32, 1.32, 0.12], [0.34, 0.55, 0.24]),
+    blob(scene, 0.36, 0.8, [-0.36, 1.15, -0.22], [0.3, 0.5, 0.22]),
   ]);
 }
 
@@ -85,25 +273,76 @@ function acacia(scene: Scene): Mesh {
   return build('acacia', [trunk(scene, 0.7, 0.12), blob(scene, 0.62, 0.38, [0, 0.82, 0], [0.5, 0.54, 0.25])]);
 }
 
+function cone(scene: Scene, y: number, height: number, diameter: number, color: Rgb): [Mesh, Rgb] {
+  const mesh = CreateCylinder('cone', { height, diameterBottom: diameter, diameterTop: 0, tessellation: 6 }, scene);
+  mesh.position.y = y;
+  return [mesh, color];
+}
+
 function conifer(scene: Scene): Mesh {
-  const layer = (y: number, diameterBottom: number, color: Rgb): [Mesh, Rgb] => {
-    const mesh = CreateCylinder('layer', { height: 0.85, diameterBottom, diameterTop: 0, tessellation: 6 }, scene);
-    mesh.position.y = y;
-    return [mesh, color];
-  };
   return build('conifer', [
     trunk(scene, 0.5, 0.14),
-    layer(0.75, 1.0, [0.2, 0.36, 0.24]),
-    layer(1.3, 0.72, [0.25, 0.43, 0.28]),
+    cone(scene, 0.68, 0.7, 1.0, [0.19, 0.34, 0.23]),
+    cone(scene, 1.08, 0.65, 0.76, [0.22, 0.39, 0.26]),
+    cone(scene, 1.45, 0.6, 0.5, [0.26, 0.45, 0.3]),
   ]);
 }
 
-function palm(scene: Scene): Mesh {
+function bush(scene: Scene): Mesh {
+  return build('bush', [blob(scene, 0.85, 0.75, [0, 0.4, 0], [1, 1, 1])]);
+}
+
+function rock(scene: Scene): Mesh {
+  const [mesh] = blob(scene, 1, 0.65, [0, 0.2, 0], [0, 0, 0]);
+  const p = mesh.getVerticesData(VertexBuffer.PositionKind)!;
+  for (let i = 0; i < p.length; i += 3) {
+    // Deforma según la posición, para que los vértices repetidos sigan juntos.
+    const f = 1 + 0.22 * Math.sin(p[i] * 7 + p[i + 1] * 5) + 0.15 * Math.sin(p[i + 2] * 9);
+    for (let k = 0; k < 3; k++) p[i + k] *= f;
+  }
+  mesh.setVerticesData(VertexBuffer.PositionKind, p);
+  return build('rock', [[mesh, [0.52, 0.48, 0.43]]]);
+}
+
+function grass(scene: Scene): Mesh {
+  // Mata de briznas: triángulos sueltos con la normal hacia arriba, para que tomen la luz del suelo.
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let k = 0; k < 6; k++) {
+    const a = k * 2.4;
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    const r = 0.15 + 0.08 * k;
+    const lean = r + 0.35;
+    const b = positions.length / 3;
+    positions.push(c * r - s * 0.1, 0, s * r + c * 0.1, c * r + s * 0.1, 0, s * r - c * 0.1, c * lean, 1.1 - 0.09 * k, s * lean);
+    indices.push(b, b + 1, b + 2, b, b + 2, b + 1);
+  }
+  const mesh = foliage(scene, 'grass', positions, indices);
+  const colors = new Float32Array((positions.length / 3) * 4);
+  // Base oscura y puntas claras.
+  for (let v = 0; v < positions.length / 3; v++) colors.fill(v % 3 === 2 ? 1.25 : 0.6, v * 4, v * 4 + 3), (colors[v * 4 + 3] = 1);
+  mesh.setVerticesData(VertexBuffer.ColorKind, colors);
+  return mesh;
+}
+
+/** Láminas vistas por ambos lados, iluminadas como si miraran al cielo. */
+function foliage(scene: Scene, name: string, positions: number[], indices: number[]): Mesh {
+  const data = new VertexData();
+  data.positions = positions;
+  data.indices = indices;
+  data.normals = positions.map((_, i) => (i % 3 === 1 ? 1 : 0));
+  data.uvs = new Float32Array((positions.length / 3) * 2);
+  const mesh = new Mesh(name, scene);
+  data.applyToMesh(mesh);
+  return mesh;
+}
+
+function palm(scene: Scene, fronds: number): Mesh {
   // Cada hoja son dos cuadriláteros que caen desde la copa, con cara por ambos lados.
   const positions: number[] = [];
   const indices: number[] = [];
-  for (let k = 0; k < 7; k++) {
-    const a = (k / 7) * Math.PI * 2;
+  for (let k = 0; k < fronds; k++) {
+    const a = (k / fronds) * Math.PI * 2;
     const [c, s] = [Math.cos(a), Math.sin(a)];
     const base = positions.length / 3;
     for (const [r, y, w] of [[0, 1.5, 0.05], [0.42, 1.62, 0.16], [0.85, 1.28, 0.03]]) {
@@ -113,12 +352,6 @@ function palm(scene: Scene): Mesh {
       indices.push(q, q + 1, q + 2, q + 1, q + 3, q + 2, q, q + 2, q + 1, q + 1, q + 2, q + 3);
     }
   }
-  const data = new VertexData();
-  data.positions = positions;
-  data.indices = indices;
-  data.normals = positions.map((_, i) => (i % 3 === 1 ? 1 : 0));
-  data.uvs = new Float32Array((positions.length / 3) * 2);
-  const leaves = new Mesh('leaves', scene);
-  data.applyToMesh(leaves);
+  const leaves = foliage(scene, 'leaves', positions, indices);
   return build('palm', [trunk(scene, 1.5, 0.12), [leaves, [0.38, 0.56, 0.24]]]);
 }

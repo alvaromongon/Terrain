@@ -17,7 +17,7 @@ export class MapCamera {
     camera.minZ = 0.5;
     camera.maxZ = 5000;
     camera.fov = 0.7;
-    camera.lowerRadiusLimit = 14;
+    camera.lowerRadiusLimit = 5;
     camera.upperRadiusLimit = 460;
     camera.lowerBetaLimit = 0.05;
     camera.upperBetaLimit = 1.42;
@@ -94,13 +94,16 @@ export class MapCamera {
     camera.target.x = Math.min(limit, Math.max(-limit, camera.target.x));
     camera.target.z = Math.min(limit, Math.max(-limit, camera.target.z));
 
+    // De cerca hace falta ver a un palmo; de lejos, precisión para que el agua no parpadee.
+    camera.minZ = Math.min(1, Math.max(0.1, camera.radius * 0.02));
+
     const island = this.island();
     if (!island) return;
     const ease = 1 - Math.exp(-dt * 6);
     camera.target.y += (surfaceAt(island, camera.target.x, camera.target.z) - camera.target.y) * ease;
     // No atravesar las montañas: si hace falta, la cámara se levanta.
     const { x, z } = camera.position;
-    const clearance = surfaceAt(island, x, z) + 2.5 - camera.target.y;
+    const clearance = surfaceAt(island, x, z) + 1.2 - camera.target.y;
     if (clearance > camera.radius * Math.cos(camera.beta)) {
       camera.beta = Math.acos(Math.min(0.99, clearance / camera.radius));
     }

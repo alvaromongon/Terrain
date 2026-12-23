@@ -8,8 +8,10 @@ import { Scene } from '@babylonjs/core/scene';
 import { SUN, type Island } from '../gen/island';
 import { MapCamera } from './camera';
 import { surfaceAt, toGridX, toGridY, WORLD } from './space';
-import { createTerrain } from './terrain';
-import { createVegetation } from './vegetation';
+import type { ChunkMessage } from '../gen/worker';
+import { Labels } from './labels';
+import { Terrain, type ChunkRequester } from './terrain';
+import { Vegetation } from './vegetation';
 import { createSky, createWater } from './water';
 
 export class IslandView {
@@ -19,9 +21,12 @@ export class IslandView {
   // La malla crece hacia el sur y la escena hacia el norte: se invierte el eje.
   private readonly sun = new Vector3(SUN[0], SUN[2], -SUN[1]).normalize();
   private island: Island | null = null;
-  private meshes: Mesh[] = [];
+  private terrain: Terrain | null = null;
+  private vegetation: Vegetation | null = null;
+  private water: Mesh | null = null;
+  private readonly labels: Labels;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, labels: HTMLElement) {
     this.engine = new Engine(canvas, true, { powerPreference: 'high-performance' });
     // En pantallas de alta densidad, más de 2 píxeles por punto cuesta mucho y no se nota.
     this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 2));
@@ -38,20 +43,41 @@ export class IslandView {
     createSky(this.scene, this.sun);
 
     this.camera = new MapCamera(this.scene, canvas, () => this.island);
+    this.labels = new Labels(labels, this.scene, this.camera.camera);
+    this.scene.onBeforeRenderObservable.add(() => {
+      const eye = this.camera.camera.globalPosition;
+      this.terrain?.update(eye);
+      this.vegetation?.update(eye);
+      this.labels.update();
+    });
     this.engine.runRenderLoop(() => this.scene.render());
     window.addEventListener('resize', () => this.engine.resize());
   }
 
-  show(island: Island): void {
-    // Los árboles comparten material: se libera junto con la primera malla que lo usa.
-    for (const mesh of this.meshes) mesh.dispose(false, true);
+  show(island: Island, chunks: ChunkMessage[], request: ChunkRequester): void {
+    this.terrain?.dispose();
+    this.vegetation?.dispose();
+    this.water?.dispose(false, true);
     this.island = island;
-    this.meshes = [
-      createTerrain(island, this.scene),
-      ...createVegetation(island, this.scene),
-      createWater(island, this.scene, this.sun),
-    ];
     this.camera.reset();
+    this.terrain = new Terrain(island, chunks, this.scene, request);
+    this.vegetation = new Vegetation(island, this.scene);
+    this.water = createWater(island, this.scene, this.sun);
+    this.labels.show(island);
+  }
+
+  receive(chunk: ChunkMessage): void {
+    this.terrain?.receive(chunk);
+  }
+
+  stats(): { fps: number; triangles: number; drawCalls: number } {
+    let triangles = 0;
+    const active = this.scene.getActiveMeshes();
+    for (let i = 0; i < active.length; i++) {
+      const mesh = active.data[i] as Mesh;
+      triangles += (mesh.getTotalIndices() / 3) * Math.max(1, mesh.thinInstanceCount ?? 1);
+    }
+    return { fps: this.engine.getFps(), triangles, drawCalls: active.length };
   }
 
   /** Celda de la malla bajo un punto de la pantalla, o null si es cielo o mar lejano. */

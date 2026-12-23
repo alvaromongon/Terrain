@@ -1,12 +1,11 @@
-import { BIOMES, temperature } from './gen/biomes';
+import { BIOMES, PEAK_METERS, temperature } from './gen/biomes';
 import type { Island } from './gen/island';
 import { hashSeed } from './gen/random';
-import type { IslandRequest } from './gen/worker';
+import type { WorkerRequest, WorkerResponse } from './gen/worker';
 import { islandName } from './names';
 import { IslandView } from './scene/view';
 
 const SIZE = 512;
-const PEAK_METERS = 2400;
 /** Lado del mapa en km; una celda son unos 80 m. */
 const MAP_KM = 40;
 
@@ -34,20 +33,24 @@ function load(text: string, replace = false): void {
   status.textContent = 'Levantando la isla…';
   status.classList.remove('done');
 
-  // Si había otra isla a medias, se descarta.
+  // El worker sigue vivo mientras se ve la isla: calcula el detalle de cerca.
   worker?.terminate();
   worker = new Worker(new URL('./gen/worker.ts', import.meta.url), { type: 'module' });
+  const current = worker;
+  const ask = (request: WorkerRequest) => current.postMessage(request);
   worker.onerror = () => fail('No se ha podido generar la isla. Prueba con otra semilla.');
-  worker.onmessage = ({ data }: MessageEvent<{ island: Island; milliseconds: number }>) => {
-    worker?.terminate();
-    worker = null;
+  worker.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
+    if (data.type === 'chunk') {
+      view!.receive(data);
+      return;
+    }
     island = data.island;
-    view!.show(island);
+    view!.show(island, data.chunks, (cx, cy, level) => ask({ type: 'chunk', cx, cy, level }));
     describe(island);
     document.body.dataset.generationMs = String(Math.round(data.milliseconds));
     status.classList.add('done');
   };
-  worker.postMessage({ seed: hashSeed(text), size: SIZE } satisfies IslandRequest);
+  ask({ type: 'island', seed: hashSeed(text), size: SIZE });
 }
 
 function describe({ seed, height, rivers }: Island): void {
@@ -117,8 +120,23 @@ canvas.addEventListener('pointerup', (e) => {
   info.style.top = `${Math.min(e.clientY + 14, innerHeight - info.offsetHeight - 12)}px`;
 });
 
+// Medidor de rendimiento: tecla F o ?fps en la dirección (útil en el móvil).
+const meter = $('meter');
+const measuring = new URLSearchParams(location.search).has('fps');
+meter.hidden = !measuring;
+canvas.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyF') meter.hidden = !meter.hidden;
+});
+setInterval(() => {
+  if (meter.hidden || !view) return;
+  const { fps, triangles, drawCalls } = view.stats();
+  meter.textContent = `${Math.round(fps)} FPS · ${Math.round(triangles / 1000)} mil triángulos · ${drawCalls} mallas`;
+}, 500);
+
 try {
-  view = new IslandView(canvas);
+  view = new IslandView(canvas, $('labels'));
+  // Para colocar la cámara desde la consola o desde pruebas automáticas.
+  if (measuring) Object.assign(window, { terrain: view });
   load(seedFromUrl() || randomSeed(), true);
 } catch (error) {
   console.error(error);

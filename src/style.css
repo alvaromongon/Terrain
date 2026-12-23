@@ -36,6 +36,20 @@ button:disabled { opacity: .55; cursor: default; }
 #turn { position: fixed; right: 24px; bottom: max(24px, env(safe-area-inset-bottom)); display: flex; gap: 8px; }
 #turn button { width: 48px; height: 48px; padding: 0; font-size: 22px; background: var(--paper); box-shadow: 0 4px 18px rgb(10 40 50 / .28); }
 
+#labels { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+.label {
+  position: absolute; top: 0; left: 0; opacity: 0; transition: opacity .25s; white-space: nowrap; text-align: center;
+  color: #fff; font: 600 15px/1.2 Georgia, "Times New Roman", serif;
+  text-shadow: 0 0 3px rgb(10 30 38 / .9), 0 1px 8px rgb(10 30 38 / .8);
+}
+.label.on { opacity: 1; }
+.label small { display: block; font: 12px/1.2 system-ui, sans-serif; }
+.label.river { color: #d3f0f7; font-style: italic; font-weight: 400; font-size: 14px; }
+#meter {
+  position: fixed; top: max(20px, env(safe-area-inset-top)); right: 24px; padding: 6px 10px; border-radius: 6px;
+  background: rgb(16 40 47 / .8); color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; pointer-events: none;
+}
+
 #help { position: fixed; left: 26px; bottom: 92px; color: #fff; font-size: 13px; text-shadow: 0 1px 6px rgb(10 40 50 / .9); pointer-events: none; }
 #info {
   position: fixed; padding: 8px 12px; background: var(--paper); border-radius: 8px;
@@ -53,10 +67,11 @@ button:disabled { opacity: .55; cursor: default; }
   h1 { font-size: 26px; }
   #title { left: 16px; right: 16px; }
   #help { display: none; }
+  #meter { top: auto; right: auto; left: 12px; bottom: calc(max(24px, env(safe-area-inset-bottom)) + 124px); }
   #controls { left: 12px; right: 12px; flex-wrap: wrap; padding: 8px; }
   #controls label { display: none; }
   #controls input { flex: 1 1 60%; width: auto; }
   #controls button { flex: 1 1 auto; }
   #turn { right: 12px; bottom: calc(max(24px, env(safe-area-inset-bottom)) + 116px); }
 }
-@media (prefers-reduced-motion: reduce) { #status { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #status, .label { transition: none; } }
