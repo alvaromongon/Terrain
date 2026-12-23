@@ -9,7 +9,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import { Tree, TREE_STRIDE, type Island } from '../gen/island';
 import type { ChunkMessage } from '../gen/worker';
 import { LEVELS, levelFor } from './chunks';
-import { createGroundMaterial } from './groundMaterial';
+import { createGroundMaterial, type SeasonState } from './groundMaterial';
 
 export type ChunkRequester = (cx: number, cy: number, level: number) => void;
 
@@ -33,10 +33,11 @@ export class Terrain {
   constructor(
     island: Island,
     messages: ChunkMessage[],
+    season: SeasonState,
     private readonly scene: Scene,
     private readonly request: ChunkRequester,
   ) {
-    this.material = createGroundMaterial(island, scene);
+    this.material = createGroundMaterial(island, season, scene);
     this.material.diffuseTexture = paintTexture(island, scene);
     this.chunks = messages.map((m) => ({
       cx: m.cx, cy: m.cy, shown: 0, pending: -1, meshes: [this.createMesh(m, true)],

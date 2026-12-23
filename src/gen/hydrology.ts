@@ -163,6 +163,10 @@ export function erode(h: Float32Array, uplift: Float32Array, n: number, o: Erosi
 export interface River {
   /** x, y, caudal relativo [0, 1] por punto, de la fuente a la desembocadura. */
   points: Float32Array;
+  /** Celdas del cauce, en el mismo orden que `points`. La última es la confluencia o el mar. */
+  cells: Int32Array;
+  /** Por punto: 1 si lleva agua todo el año, 0 si es un torrente que se seca. */
+  permanent: Float32Array;
 }
 
 /** Extrae los ríos como polilíneas suavizadas: las celdas de tierra con más caudal. */
@@ -209,7 +213,7 @@ export function traceRivers(flow: Float32Array, net: Drainage, n: number, share:
       points[k * 3 + 1] = ys[k];
       points[k * 3 + 2] = Math.sqrt(flow[own] / max);
     });
-    rivers.push({ points });
+    rivers.push({ points, cells: Int32Array.from(cells), permanent: new Float32Array(cells.length) });
   }
   return rivers;
 }
@@ -222,14 +226,21 @@ export const RIVER_FIELD_REACH = 2;
 /** Ancho del cauce en celdas para un caudal relativo. */
 export const riverWidth = (flow: number) => 0.45 + 1.9 * flow;
 
+export interface RiverField {
+  distance: Uint8Array<ArrayBuffer>;
+  /** Régimen del río más cercano: 255 permanente, 0 torrente. */
+  regime: Uint8Array<ArrayBuffer>;
+}
+
 /**
  * Distancia con signo a la orilla (negativa dentro del agua), en 8 bits con 128 en la orilla.
  * Interpolada, da un borde nítido a cualquier zoom, cosa que un río pintado no consigue.
  */
-export function buildRiverField(rivers: River[], n: number): Uint8Array<ArrayBuffer> {
+export function buildRiverField(rivers: River[], n: number): RiverField {
   const m = n * RIVER_FIELD_SCALE;
   const field = new Uint8Array(m * m).fill(255);
-  for (const { points } of rivers) {
+  const regime = new Uint8Array(m * m);
+  for (const { points, permanent } of rivers) {
     for (let k = 3; k < points.length; k += 3) {
       const [ax, ay, aw] = [points[k - 3], points[k - 2], riverWidth(points[k - 1]) / 2];
       const [bx, by, bw] = [points[k], points[k + 1], riverWidth(points[k + 2]) / 2];
@@ -249,12 +260,15 @@ export function buildRiverField(rivers: River[], n: number): Uint8Array<ArrayBuf
           const ey = py - t * dy;
           const d = Math.sqrt(ex * ex + ey * ey) - (aw + (bw - aw) * t);
           const v = Math.min(255, Math.max(0, Math.round(128 + (d / RIVER_FIELD_REACH) * 127)));
-          if (v < field[y * m + x]) field[y * m + x] = v;
+          if (v < field[y * m + x]) {
+            field[y * m + x] = v;
+            regime[y * m + x] = 255 * (permanent[k / 3 - 1] * (1 - t) + permanent[k / 3] * t);
+          }
         }
       }
     }
   }
-  return field;
+  return { distance: field, regime };
 }
 
 /** Distancia a la orilla en celdas, negativa dentro del río. */

@@ -8,18 +8,26 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { Scene } from '@babylonjs/core/scene';
+import { FLOOD_RARE, FLOOD_SAFE, FLOOD_YEARLY } from '../gen/seasons';
 import { RIVER_FIELD_REACH, RIVER_FIELD_SCALE } from '../gen/hydrology';
 import type { Island } from '../gen/island';
 import { hash2 } from '../gen/random';
 import { WORLD } from './space';
 
-/** Añade al suelo grano cercano y ríos con corriente, nítidos a cualquier zoom. */
+/** Estado visual de la estación, de 0 a 1; la vista lo anima entre valores. */
+export interface SeasonState {
+  dry: number;
+  flood: number;
+  risk: number;
+}
+
+/** Añade al suelo grano cercano y ríos con corriente, y lo que cambia con las estaciones. */
 class GroundPlugin extends MaterialPluginBase {
   constructor(
     material: Material,
     private readonly size: number,
-    private readonly rivers: RawTexture,
-    private readonly detail: RawTexture,
+    private readonly season: SeasonState,
+    private readonly textures: Record<string, RawTexture>,
   ) {
     super(material, 'Ground', 200, { GROUND: true }, false);
     // Registrar desde super() pediría el shader antes de tener asignados estos campos.
@@ -31,18 +39,18 @@ class GroundPlugin extends MaterialPluginBase {
     return 'GroundPlugin';
   }
   override isReadyForSubMesh(): boolean {
-    return this.rivers.isReady() && this.detail.isReady();
+    return Object.values(this.textures).every((t) => t.isReady());
   }
   override getSamplers(samplers: string[]): void {
-    samplers.push('riverField', 'detailNoise');
+    samplers.push(...SAMPLERS);
   }
   override getUniforms() {
-    return { ubo: [{ name: 'groundTime', size: 1, type: 'float' }], fragment: 'uniform float groundTime;' };
+    return { ubo: [{ name: 'groundState', size: 4, type: 'vec4' }], fragment: 'uniform vec4 groundState;' };
   }
   override bindForSubMesh(uniforms: UniformBuffer): void {
-    uniforms.updateFloat('groundTime', (performance.now() / 1000) % 3600);
-    uniforms.setTexture('riverField', this.rivers);
-    uniforms.setTexture('detailNoise', this.detail);
+    const { dry, flood, risk } = this.season;
+    uniforms.updateFloat4('groundState', (performance.now() / 1000) % 3600, dry, flood, risk);
+    for (const name of SAMPLERS) uniforms.setTexture(name, this.textures[name]);
   }
 
   override getCustomCode(shader: string): Record<string, string> | null {
@@ -51,16 +59,26 @@ class GroundPlugin extends MaterialPluginBase {
     const world = WORLD.toFixed(1);
     return {
       CUSTOM_FRAGMENT_DEFINITIONS: `
-        uniform sampler2D riverField;
-        uniform sampler2D detailNoise;
+${SAMPLERS.map((s) => `uniform sampler2D ${s};`).join('\n')}
         float riverShine = 0.0;`,
       CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `
+        float groundTime = groundState.x, dry = groundState.y, flood = groundState.z, risk = groundState.w;
         vec2 gp = vPositionW.xz;
         float gd = length(vEyePosition.xyz - vPositionW);
         float close = 1.0 / (1.0 + gd * gd * 0.0012);
         vec4 fine = texture2D(detailNoise, gp * 0.55);
         vec4 broad = texture2D(detailNoise, gp * 0.13 + 0.37);
         vec3 slopeNormal = normalW;
+
+        // Los pastos amarillean en la seca y reverdecen con las lluvias; la selva apenas cambia.
+        float leafy = smoothstep(0.0, 0.06, min(baseColor.r, baseColor.g) - baseColor.b);
+        float pasture = leafy * smoothstep(0.58, 0.85, baseColor.r / max(baseColor.g, 0.01));
+        float tone = dot(baseColor.rgb, vec3(0.35, 0.55, 0.1));
+        vec3 straw = tone * vec3(1.22, 1.08, 0.66), lush = tone * vec3(0.72, 1.18, 0.44);
+        float sandy = smoothstep(1.08, 1.16, baseColor.r / max(baseColor.g, 0.01));
+        baseColor.rgb = mix(baseColor.rgb, straw, pasture * dry * 0.8);
+        baseColor.rgb = mix(baseColor.rgb, lush, pasture * (1.0 - dry) * (0.55 - 0.4 * sandy));
+
         float rocky = smoothstep(0.86, 0.68, slopeNormal.y);
         // En las paredes la proyección desde arriba se estira: se usan las dos laterales.
         vec2 facing = abs(slopeNormal.xz) + 0.001;
@@ -76,8 +94,17 @@ class GroundPlugin extends MaterialPluginBase {
         bank += (fine.b - 0.5) * 0.25 * close;
         // El borde ocupa siempre un píxel, y de lejos el cauce se ensancha para no perderse.
         float px = length(fwidth(cell)) * 0.7;
-        float river = (1.0 - smoothstep(-px, px, bank - px * 0.4)) * smoothstep(0.0, 0.05, vPositionW.y);
+        float shore = smoothstep(0.0, 0.05, vPositionW.y);
+        float channel = (1.0 - smoothstep(-px, px, bank - px * 0.4)) * shore;
+        // En la seca los torrentes desaparecen y los permanentes encogen: queda el lecho a la vista.
+        float regime = smoothstep(0.35, 0.65, texture2D(riverRegime, fieldUv).r);
+        float ebb = dry * mix(3.0, 0.14, regime);
+        float river = (1.0 - smoothstep(-px, px, bank + ebb - px * 0.4)) * shore;
         baseColor.rgb *= mix(0.62, 1.0, smoothstep(0.0, 0.7, bank));
+
+        vec4 cobbles = texture2D(detailNoise, gp * 1.7);
+        vec3 bed = mix(vec3(0.42, 0.38, 0.33), vec3(0.80, 0.75, 0.66), smoothstep(0.3, 0.75, cobbles.b));
+        baseColor.rgb = mix(baseColor.rgb, bed, channel * 0.92);
 
         // Corriente: dos fases desfasadas del mismo ruido, arrastrado ladera abajo.
         vec2 down = slopeNormal.xz * 1.6;
@@ -86,30 +113,63 @@ class GroundPlugin extends MaterialPluginBase {
                          texture2D(detailNoise, gp * 1.1 - down * p1 + 0.5).b, abs(p0 * 2.0 - 1.0));
         float rapids = smoothstep(0.93, 0.7, slopeNormal.y) * smoothstep(0.42, 0.7, flow) * close;
         vec3 stream = mix(vec3(0.10, 0.33, 0.40), vec3(0.20, 0.50, 0.56), flow);
+        vec3 mud = mix(vec3(0.42, 0.29, 0.15), vec3(0.62, 0.47, 0.28), flow);
+        stream = mix(stream, mud, flood * 0.75);
         stream = mix(stream, vec3(0.9, 0.96, 0.97), rapids);
         baseColor.rgb = mix(baseColor.rgb, stream, river * 0.94);
         normalW = normalize(mix(normalW, vec3((flow - 0.5) * 0.5, 1.0, (flow - 0.5) * 0.3), river * 0.6));
-        riverShine = river * smoothstep(0.55, 0.75, flow) * close;`,
+
+        // Crecida: el agua sale del cauce hasta el límite de la inundación anual.
+        float height = texture2D(floodMap, (cell + 0.5) / ${n}).r * ${FLOOD_SAFE.toFixed(1)};
+        float edge = clamp(fwidth(height), 0.02, 0.4) * 0.7;
+        float level = flood * ${FLOOD_YEARLY.toFixed(1)} * 1.02 - 0.45 * (1.0 - flood);
+        float ragged = height + (fine.b - 0.5) * 0.3 * close;
+        float flooded = (1.0 - smoothstep(level - edge, level + edge, ragged)) * shore * step(0.001, flood);
+        // Agua turbia y casi quieta: refleja más cielo cuanto más rasante se mira.
+        float grazing = 1.0 - abs(normalize(vEyePosition.xyz - vPositionW).y);
+        float ripple = texture2D(detailNoise, gp * 0.35 + vec2(groundTime * 0.03, groundTime * 0.02)).b - 0.5;
+        float mirror = clamp(0.28 + 0.5 * grazing * grazing + ripple * 0.5 * close, 0.0, 0.8);
+        vec3 lake = mix(vec3(0.46, 0.36, 0.23), vec3(0.66, 0.78, 0.84), mirror);
+        baseColor.rgb = mix(baseColor.rgb, lake, flooded * mix(0.75, 0.96, smoothstep(0.0, 0.5, level - height)));
+        normalW = normalize(mix(normalW, vec3(ripple * 0.12, 1.0, ripple * 0.08), flooded * 0.9));
+        riverShine = river * (1.0 - flooded) * smoothstep(0.55, 0.75, flow) * close;
+
+        // Capa de riesgo: anual en liso, excepcional a rayas, para no depender solo del color.
+        float yearly = 1.0 - smoothstep(${FLOOD_YEARLY.toFixed(1)} - edge, ${FLOOD_YEARLY.toFixed(1)} + edge, height);
+        float rare = 1.0 - smoothstep(${FLOOD_RARE.toFixed(1)} - edge, ${FLOOD_RARE.toFixed(1)} + edge, height);
+        float stripes = smoothstep(0.35, 0.5, abs(fract((cell.x + cell.y) * 0.45) - 0.5) * 2.0);
+        vec3 warning = mix(vec3(0.95, 0.74, 0.22), vec3(0.86, 0.27, 0.16), yearly);
+        baseColor.rgb = mix(baseColor.rgb, warning, risk * shore * (1.0 - channel) * max(yearly * 0.72, rare * (0.2 + 0.5 * stripes)));`,
       CUSTOM_FRAGMENT_BEFORE_FOG: `color.rgb += riverShine * 0.18;`,
     };
   }
 
   override dispose(): void {
-    this.rivers.dispose();
-    this.detail.dispose();
+    for (const texture of Object.values(this.textures)) texture.dispose();
   }
 }
 
-export function createGroundMaterial(island: Island, scene: Scene): StandardMaterial {
+const SAMPLERS = ['riverField', 'riverRegime', 'floodMap', 'detailNoise'] as const;
+
+export function createGroundMaterial(island: Island, season: SeasonState, scene: Scene): StandardMaterial {
   const material = new StandardMaterial('ground', scene);
   material.specularColor = Color3.Black();
-  const side = island.size * RIVER_FIELD_SCALE;
-  const rivers = new RawTexture(
-    island.riverField, side, side, Constants.TEXTUREFORMAT_R, scene, false, false,
-    Texture.BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_BYTE,
-  );
-  rivers.wrapU = rivers.wrapV = Texture.CLAMP_ADDRESSMODE;
-  new GroundPlugin(material, island.size, rivers, detailTexture(scene));
+  const n = island.size;
+  const side = n * RIVER_FIELD_SCALE;
+  const map = (data: Uint8Array, size: number) => {
+    const texture = new RawTexture(
+      data, size, size, Constants.TEXTUREFORMAT_R, scene, false, false,
+      Texture.BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_BYTE,
+    );
+    texture.wrapU = texture.wrapV = Texture.CLAMP_ADDRESSMODE;
+    return texture;
+  };
+  new GroundPlugin(material, n, season, {
+    riverField: map(island.riverField, side),
+    riverRegime: map(island.riverRegime, side),
+    floodMap: map(Uint8Array.from(island.flood, (v) => (v / FLOOD_SAFE) * 255), n),
+    detailNoise: detailTexture(scene),
+  });
   return material;
 }
 

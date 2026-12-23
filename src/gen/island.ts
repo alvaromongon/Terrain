@@ -1,5 +1,6 @@
 import { BIOMES, Biome, classify, type RainBands } from './biomes';
 import { accumulate, buildRiverField, computeDrainage, erode, riverDistance, traceRivers, type River } from './hydrology';
+import { floodRisk, markPermanent } from './seasons';
 import { createNoise, createRng, fbm, hash2, unitVector } from './random';
 
 export interface Island {
@@ -17,6 +18,10 @@ export interface Island {
   rivers: River[];
   /** Distancia a la orilla del río más cercano, lado `size * RIVER_FIELD_SCALE`. Ver `riverDistance`. */
   riverField: Uint8Array<ArrayBuffer>;
+  /** Régimen del río más cercano, en la misma malla: 255 permanente, 0 torrente. */
+  riverRegime: Uint8Array<ArrayBuffer>;
+  /** Riesgo de inundación por celda. Ver `floodRisk`. */
+  flood: Float32Array;
   /** Árboles: x, y (celdas), tipo, escala, tono. */
   trees: Float32Array;
   /** Color del suelo RGBA con relieve sombreado; lado `colorSize`. */
@@ -55,11 +60,13 @@ export function generateIsland(seed: number, size = 512): Island {
   for (let i = 0; i < biome.length; i++) biome[i] = classify(height[i], rain[i], bands);
 
   const rivers = traceRivers(flow, net, size, 0.03);
-  const riverField = buildRiverField(rivers, size);
+  markPermanent(rivers, rain, net);
+  const flood = floodRisk(height, flow, rivers, net, size);
+  const { distance: riverField, regime: riverRegime } = buildRiverField(rivers, size);
   const trees = plantTrees(seed, height, biome, riverField, size);
   const colorSize = size * 2;
   const color = paintGround(seed, height, rain, bands, size, colorSize);
-  return { seed, size, height, rain, biome, flow, receiver: net.receiver, rivers, riverField, trees, color, colorSize };
+  return { seed, size, height, rain, biome, flow, receiver: net.receiver, rivers, riverField, riverRegime, flood, trees, color, colorSize };
 }
 
 function buildHeight(seed: number, size: number): Float32Array {

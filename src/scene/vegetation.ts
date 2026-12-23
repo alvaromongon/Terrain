@@ -9,7 +9,7 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
 import { riverDistance } from '../gen/hydrology';
-import { TREE_STRIDE, type Island } from '../gen/island';
+import { Tree, TREE_STRIDE, type Island } from '../gen/island';
 import { createRng } from '../gen/random';
 import { CHUNK, chunkVisible, DetailedGround } from './chunks';
 import { toWorldX, toWorldZ, WORLD } from './space';
@@ -27,12 +27,17 @@ const enum Plant {
   Rock,
 }
 
-/** Instancias de un modelo en un bloque: matriz (16) y color (4) por instancia. */
+/** Instancias de un modelo en un bloque: matriz (16), color (4) y sensibilidad a la sequía (1). */
 interface Batch {
   matrices: Float32Array;
   colors: Float32Array;
+  thirst: Float32Array;
 }
-const EMPTY: Batch = { matrices: new Float32Array(0), colors: new Float32Array(0) };
+const EMPTY: Batch = { matrices: new Float32Array(0), colors: new Float32Array(0), thirst: new Float32Array(0) };
+/** Cuánto cambia el follaje con la estación, en el orden de `Biome`. */
+const THIRST = [0, 0.3, 0.7, 1, 0.75, 0.06, 0.4, 0.05, 0.3, 0];
+/** Escalones de la transición: recolorear en cada fotograma sería un derroche. */
+const SEASON_STEPS = 12;
 
 interface Plot {
   cx: number;
@@ -56,6 +61,7 @@ export class Vegetation {
   private readonly material: StandardMaterial;
   private readonly ground: DetailedGround;
   private dirty = true;
+  private dryness = 0;
 
   constructor(private readonly island: Island, scene: Scene) {
     this.ground = new DetailedGround(island);
@@ -80,7 +86,12 @@ export class Vegetation {
     this.plant();
   }
 
-  update(eye: Vector3): void {
+  update(eye: Vector3, dry: number): void {
+    const dryness = Math.round(dry * SEASON_STEPS) / SEASON_STEPS;
+    if (dryness !== this.dryness) {
+      this.dryness = dryness;
+      this.dirty = true;
+    }
     let built = false;
     for (const plot of this.plots) {
       const half = (CHUNK / this.island.size) * WORLD * 0.5;
@@ -107,9 +118,9 @@ export class Vegetation {
     const near = this.plots.filter((p) => p.detail > 0);
     const far = this.plots.filter((p) => p.detail === 0);
     const lush = this.plots.filter((p) => p.detail === 2);
-    this.full.forEach((mesh, k) => fill(mesh, near.map((p) => p.trees[k])));
-    this.simple.forEach((mesh, k) => fill(mesh, far.map((p) => p.trees[k])));
-    this.undergrowth.forEach((mesh, k) => fill(mesh, lush.map((p) => p.undergrowth![k])));
+    this.full.forEach((mesh, k) => fill(mesh, near.map((p) => p.trees[k]), dryness));
+    this.simple.forEach((mesh, k) => fill(mesh, far.map((p) => p.trees[k]), dryness));
+    this.undergrowth.forEach((mesh, k) => fill(mesh, lush.map((p) => p.undergrowth![k]), dryness));
   }
 
   dispose(): void {
@@ -130,6 +141,8 @@ export class Vegetation {
         toWorldX(gx, n), this.ground.at(gx, gy) - 0.05, toWorldZ(gy, n),
         tint * 40, scale * 0.62, 0.85 + 0.3 * tint,
         [light * (0.92 + 0.2 * tint), light, light * 0.95],
+        // Palmeras y coníferas no pierden el verde.
+        THIRST[this.island.biome[(gy | 0) * n + (gx | 0)]] * (kind === Tree.Palm || kind === Tree.Conifer ? 0.2 : 1),
       );
     }
     // También los bloques sin árboles pueden tener hierba y rocas.
@@ -174,7 +187,8 @@ export class Vegetation {
       const light = 0.8 + 0.4 * tint;
       const color: Rgb = kind === Plant.Rock ? [light, light, light] : mul(growth.tone, light);
       const scale = kind === Plant.Rock ? 0.05 + 0.2 * size * size * size : kind === Plant.Bush ? 0.1 + 0.13 * size : 0.09 + 0.08 * size;
-      batches[kind].add(toWorldX(x, n), ground.at(x, y) - 0.01, toWorldZ(y, n), turn * 6.28, scale, 0.75 + 0.5 * tint, color);
+      batches[kind].add(toWorldX(x, n), ground.at(x, y) - 0.01, toWorldZ(y, n), turn * 6.28, scale, 0.75 + 0.5 * tint, color,
+        kind === Plant.Rock ? 0 : THIRST[island.biome[i]]);
     }
     return batches.map((b) => b.finish());
   }
@@ -205,20 +219,22 @@ const mul = (c: Rgb, f: number): Rgb => [c[0] * f, c[1] * f, c[2] * f];
 class BatchBuilder {
   private readonly matrices: number[] = [];
   private readonly colors: number[] = [];
+  private readonly thirst: number[] = [];
 
-  add(x: number, y: number, z: number, angle: number, scale: number, stretch: number, color: Rgb): void {
+  add(x: number, y: number, z: number, angle: number, scale: number, stretch: number, color: Rgb, thirst: number): void {
     const c = Math.cos(angle) * scale;
     const s = Math.sin(angle) * scale;
     this.matrices.push(c, 0, -s, 0, 0, scale * stretch, 0, 0, s, 0, c, 0, x, y, z, 1);
     this.colors.push(...color, 1);
+    this.thirst.push(thirst);
   }
 
   finish(): Batch {
-    return { matrices: Float32Array.from(this.matrices), colors: Float32Array.from(this.colors) };
+    return { matrices: Float32Array.from(this.matrices), colors: Float32Array.from(this.colors), thirst: Float32Array.from(this.thirst) };
   }
 }
 
-function fill(mesh: Mesh, batches: Batch[]): void {
+function fill(mesh: Mesh, batches: Batch[], dryness: number): void {
   const count = batches.reduce((sum, b) => sum + b.matrices.length / 16, 0);
   mesh.setEnabled(count > 0);
   if (count === 0) return;
@@ -228,6 +244,14 @@ function fill(mesh: Mesh, batches: Batch[]): void {
   for (const b of batches) {
     matrices.set(b.matrices, o * 16);
     colors.set(b.colors, o * 4);
+    // De verde fresco en las lluvias a pajizo en la seca.
+    for (let i = 0; i < b.thirst.length; i++) {
+      const t = b.thirst[i];
+      const c = (o + i) * 4;
+      colors[c] *= 1 + t * (-0.22 + 0.55 * dryness);
+      colors[c + 1] *= 1 + t * (0.06 - 0.02 * dryness);
+      colors[c + 2] *= 1 + t * (-0.1 - 0.25 * dryness);
+    }
     o += b.matrices.length / 16;
   }
   mesh.thinInstanceSetBuffer('matrix', matrices, 16, true);

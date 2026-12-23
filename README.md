@@ -44,11 +44,20 @@ El detalle cercano se calcula al acercarse, en el worker y a partir de la semill
 
 Para medir el rendimiento, pulsa `F` sobre el mapa o añade `?fps` a la dirección, antes de `#`.
 
+## Estaciones y crecidas
+
+Se calculan al generar la isla (`src/gen/seasons.ts`), así que el juego puede usarlas, no solo pintarlas:
+
+- **Régimen de los ríos**: cada tramo es permanente o torrente según el agua que su cuenca aporta sin lluvias. Un mismo río puede secarse al cruzar la zona árida.
+- **Riesgo de inundación**: altura de cada celda sobre el cauce al que desagua, comparada con lo que sube ese río en una crecida. Distingue lo que se inunda cada año, lo que solo se inunda en crecidas excepcionales y lo que está a salvo.
+
+Cambiar de estación no regenera nada: el material del suelo interpola entre estados.
+
 ## Siguientes pasos
 
 - [x] Isla 3D navegable
 - [x] Niveles de zoom
-- [ ] Estaciones, torrentes y crecidas
+- [x] Estaciones, torrentes y crecidas
 - [ ] Mareas y arrecife
 - [ ] Desembarco, exploración y niebla
 - [ ] Tribu: población, comida, madera y edificios

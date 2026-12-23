@@ -8,6 +8,8 @@ import { Scene } from '@babylonjs/core/scene';
 import { SUN, type Island } from '../gen/island';
 import { MapCamera } from './camera';
 import { surfaceAt, toGridX, toGridY, WORLD } from './space';
+import type { Season } from '../gen/seasons';
+import type { SeasonState } from './groundMaterial';
 import type { ChunkMessage } from '../gen/worker';
 import { Labels } from './labels';
 import { Terrain, type ChunkRequester } from './terrain';
@@ -24,6 +26,10 @@ export class IslandView {
   private terrain: Terrain | null = null;
   private vegetation: Vegetation | null = null;
   private water: Mesh | null = null;
+  /** Lo que se ve ahora y a dónde se dirige: las estaciones cambian poco a poco. */
+  private readonly season: SeasonState = { dry: 0, flood: 0, risk: 0 };
+  private readonly goal: SeasonState = { dry: 0, flood: 0, risk: 0 };
+  private readonly lights: { sun: DirectionalLight; sky: HemisphericLight };
   private readonly labels: Labels;
 
   constructor(canvas: HTMLCanvasElement, labels: HTMLElement) {
@@ -40,14 +46,16 @@ export class IslandView {
     const sun = new DirectionalLight('sun', this.sun.scale(-1), this.scene);
     sun.intensity = 0.95;
     sun.diffuse = new Color3(1, 0.95, 0.84);
+    this.lights = { sun, sky };
     createSky(this.scene, this.sun);
 
     this.camera = new MapCamera(this.scene, canvas, () => this.island, (px, py) => this.pick(px, py));
     this.labels = new Labels(labels, this.scene, this.camera.camera);
     this.scene.onBeforeRenderObservable.add(() => {
+      this.advanceSeason(this.engine.getDeltaTime() / 1000);
       const eye = this.camera.camera.globalPosition;
       this.terrain?.update(eye);
-      this.vegetation?.update(eye);
+      this.vegetation?.update(eye, this.season.dry);
       this.labels.update();
     });
     this.engine.runRenderLoop(() => this.scene.render());
@@ -60,10 +68,30 @@ export class IslandView {
     this.water?.dispose(false, true);
     this.island = island;
     this.camera.reset();
-    this.terrain = new Terrain(island, chunks, this.scene, request);
+    this.terrain = new Terrain(island, chunks, this.season, this.scene, request);
     this.vegetation = new Vegetation(island, this.scene);
     this.water = createWater(island, this.scene, this.sun);
     this.labels.show(island);
+  }
+
+  setSeason(season: Season): void {
+    this.goal.dry = season === 'dry' ? 1 : 0;
+    this.goal.flood = season === 'flood' ? 1 : 0;
+  }
+
+  setRiskLayer(on: boolean): void {
+    this.goal.risk = on ? 1 : 0;
+  }
+
+  private advanceSeason(dt: number): void {
+    for (const key of ['dry', 'flood', 'risk'] as const) {
+      const step = dt / (key === 'risk' ? 0.25 : 1.6);
+      const gap = this.goal[key] - this.season[key];
+      this.season[key] += Math.min(step, Math.max(-step, gap));
+    }
+    // El temporal tapa el sol.
+    this.lights.sun.intensity = 0.95 - 0.4 * this.season.flood;
+    this.lights.sky.intensity = 0.72 - 0.06 * this.season.flood;
   }
 
   receive(chunk: ChunkMessage): void {

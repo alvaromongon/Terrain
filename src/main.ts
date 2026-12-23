@@ -2,6 +2,7 @@ import { BIOMES, PEAK_METERS, temperature } from './gen/biomes';
 import type { Island } from './gen/island';
 import { hashSeed } from './gen/random';
 import type { WorkerRequest, WorkerResponse } from './gen/worker';
+import { floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
 import { islandName } from './names';
 import { IslandView } from './scene/view';
 
@@ -59,8 +60,36 @@ function describe({ seed, height, rivers }: Island): void {
   const km2 = Math.round((land / height.length) * MAP_KM * MAP_KM);
   const name = islandName(seed);
   $('name').textContent = name;
-  $('facts').textContent = `${km2} km² · ${rivers.length} ríos y arroyos`;
+  $('facts').textContent = `${km2} km² · ${rivers.length} ríos, ${rivers.filter(isTorrent).length} se secan`;
   document.title = `${name} · Terrain`;
+}
+
+for (const input of document.querySelectorAll<HTMLInputElement>('[name=season]')) {
+  input.addEventListener('change', () => view?.setSeason(input.value as Season));
+}
+const risk = $<HTMLInputElement>('risk');
+const showRisk = () => {
+  $('legend').hidden = !risk.checked;
+  view?.setRiskLayer(risk.checked);
+};
+risk.addEventListener('change', showRisk);
+
+const FLOOD_TEXT: Record<FloodLevel, string> = {
+  yearly: 'Se inunda cada año',
+  rare: 'Se inunda en crecidas excepcionales',
+  safe: 'A salvo de crecidas',
+};
+
+/** Lo que importa para asentarse: altura, crecidas y agua en la estación seca. */
+function siteReport(island: Island, cell: number): string {
+  const h = island.height[cell];
+  const water = (permanentWaterDistance(island, cell) * MAP_KM) / island.size;
+  const distance = water < 0.1 ? 'aquí mismo' : `a ${water.toLocaleString('es', { maximumFractionDigits: 1 })} km`;
+  return [
+    `${Math.round(h * PEAK_METERS)} m · ${Math.round(temperature(h))} °C de media`,
+    FLOOD_TEXT[floodLevel(island, cell)],
+    `Agua todo el año ${distance}`,
+  ].join('\n');
 }
 
 const randomSeed = () => Math.random().toString(36).slice(2, 8);
@@ -114,7 +143,7 @@ canvas.addEventListener('pointerup', (e) => {
   const title = document.createElement('strong');
   title.textContent = BIOMES[island.biome[cell]].name;
   info.replaceChildren(title);
-  if (h > 0) info.append(`${Math.round(h * PEAK_METERS)} m · ${Math.round(temperature(h))} °C de media`);
+  if (h > 0) info.append(siteReport(island, cell));
   info.hidden = false;
   info.style.left = `${Math.min(e.clientX + 14, innerWidth - info.offsetWidth - 12)}px`;
   info.style.top = `${Math.min(e.clientY + 14, innerHeight - info.offsetHeight - 12)}px`;
@@ -135,6 +164,9 @@ setInterval(() => {
 
 try {
   view = new IslandView(canvas, $('labels'));
+  // El navegador puede restaurar los controles al recargar: la vista los sigue.
+  view.setSeason((document.querySelector<HTMLInputElement>('[name=season]:checked')?.value ?? 'rains') as Season);
+  showRisk();
   // Para colocar la cámara desde la consola o desde pruebas automáticas.
   if (measuring) Object.assign(window, { terrain: view });
   load(seedFromUrl() || randomSeed(), true);

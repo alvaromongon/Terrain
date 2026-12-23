@@ -3,6 +3,7 @@ import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
 import { PEAK_METERS } from '../gen/biomes';
 import type { Island } from '../gen/island';
+import { isTorrent } from '../gen/seasons';
 import { placeNames } from '../names';
 import { elevation, surfaceAt, toWorldX, toWorldZ } from './space';
 
@@ -34,7 +35,7 @@ export class Labels {
     const n = island.size;
     const peaks = findPeaks(island, 9);
     const rivers = [...island.rivers]
-      .map(({ points }) => ({ points, weight: points.length * points[points.length - 1] }))
+      .map((river) => ({ points: river.points, torrent: isTorrent(river), weight: river.points.length * river.points[river.points.length - 1] }))
       .sort((a, b) => b.weight - a.weight)
       .slice(0, 9);
     const names = placeNames(island.seed, peaks.length + rivers.length);
@@ -49,10 +50,10 @@ export class Labels {
     this.labels = [
       ...peaks.map((i, k) =>
         make(i % n, (i / n) | 0, 0.8, k < 3, 'peak', names[k], `${Math.round(island.height[i] * PEAK_METERS)} m`)),
-      ...rivers.map(({ points }, k) => {
+      ...rivers.map(({ points, torrent }, k) => {
         // Hacia el tramo bajo, donde el río ya se reconoce.
         const p = Math.floor((points.length / 3) * 0.65) * 3;
-        return make(points[p], points[p + 1], 0.4, k < 3, 'river', `Río ${names[peaks.length + k]}`);
+        return make(points[p], points[p + 1], 0.4, k < 3, 'river', `${torrent ? 'Torrente' : 'Río'} ${names[peaks.length + k]}`);
       }),
     ];
     this.root.replaceChildren(...this.labels.map((l) => l.element));
