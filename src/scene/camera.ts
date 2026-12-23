@@ -5,7 +5,8 @@ import type { Scene } from '@babylonjs/core/scene';
 import type { Island } from '../gen/island';
 import { surfaceAt, toWorldX, toWorldZ, WORLD } from './space';
 
-const MIN_RADIUS = 3.5;
+/** Más cerca, la cámara se mete entre las copas de los árboles. */
+const MIN_RADIUS = 6;
 const MAX_RADIUS = 460;
 
 /** Eventos propios de Safari, sin tipos en el DOM estándar. */
