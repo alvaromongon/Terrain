@@ -309,7 +309,7 @@ interface Piece {
 function build(name: string, pieces: Piece[]): Mesh {
   for (const { mesh, color, part, shade } of pieces) {
     // Las copas traen sus propias normales; lo demás va facetado.
-    if (part !== Part.Leaves) mesh.convertToFlatShadedMesh();
+    if (part === Part.Solid || part === Part.Blade) mesh.convertToFlatShadedMesh();
     const count = mesh.getTotalVertices();
     const colors = new Float32Array(count * 4);
     for (let i = 0; i < count; i++) colors.set([...mul(color, shade?.[i] ?? 1), part], i * 4);
@@ -355,7 +355,48 @@ function leafy(mesh: Mesh, color: Rgb, lumps = 0): Piece {
   }
   mesh.setVerticesData(VertexBuffer.PositionKind, p);
   mesh.setVerticesData(VertexBuffer.NormalKind, normals);
-  return { mesh, color, part: Part.Leaves, shade };
+  return { mesh, color, part: Part.Crown, shade };
+}
+
+/** Láminas con ramilletes repartidas por un elipsoide: el follaje que se ve de cerca. */
+function sprigs(scene: Scene, count: number, at: Rgb, radius: Rgb, size: number, color: Rgb, droop = 0): Piece {
+  const rng = createRng(count * 31 + Math.round(at[1] * 100));
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const shade: number[] = [];
+  for (let k = 0; k < count; k++) {
+    // Espiral de Fibonacci: reparto parejo, sin el polo de abajo, que no se ve.
+    const y = 1 - (k + 0.5) * (1.7 / count);
+    const r = Math.sqrt(1 - y * y);
+    const a = k * 2.39996;
+    const out = new Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
+    // Ni tangente a la copa (de canto desaparecería) ni al azar del todo.
+    const face = out.scale(0.7).add(new Vector3(rng() - 0.5, rng() - 0.5 + droop, rng() - 0.5)).normalize();
+    const side = Vector3.Cross(face, Math.abs(face.y) > 0.9 ? Vector3.Right() : Vector3.Up()).normalize();
+    const up = Vector3.Cross(side, face);
+    const [c, s] = [Math.cos(rng() * 6.28), Math.sin(rng() * 6.28)];
+    const l = Math.hypot(c, s) || 1;
+    const half = size * (0.85 + 0.3 * rng()) * 0.5;
+    const tone = (0.66 + 0.24 * (y + 1)) * (0.88 + 0.24 * rng());
+    const base = positions.length / 3;
+    for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const p = side.scale(((u * c - v * s) / l) * half).add(up.scale(((u * s + v * c) / l) * half));
+      const [px, py, pz] = [out.x * radius[0] + p.x, out.y * radius[1] + p.y, out.z * radius[2] + p.z];
+      positions.push(at[0] + px, at[1] + py, at[2] + pz);
+      const n = new Vector3(px / radius[0], py / radius[1] + 0.35, pz / radius[2]).normalize();
+      normals.push(n.x, n.y, n.z);
+      uvs.push((u + 1) / 2, (v + 1) / 2);
+      shade.push(tone);
+    }
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  const data = new VertexData();
+  Object.assign(data, { positions, normals, uvs, indices });
+  const mesh = new Mesh('sprigs', scene);
+  data.applyToMesh(mesh);
+  return { mesh, color, part: Part.Leaves, shade: Float32Array.from(shade) };
 }
 
 const crown = (scene: Scene, subdivisions: number, radius: number, flat: number, at: Rgb, color: Rgb): Piece =>
@@ -364,15 +405,17 @@ const crown = (scene: Scene, subdivisions: number, radius: number, flat: number,
 function broadleaf(scene: Scene): Mesh {
   return build('broadleaf', [
     trunk(scene, 0.7, 0.16),
-    crown(scene, 2, 0.7, 0.9, [0.02, 1.1, 0], [0.32, 0.53, 0.23]),
+    crown(scene, 1, 0.58, 0.9, [0.02, 1.1, 0], [0.2, 0.34, 0.15]),
+    sprigs(scene, 36, [0.02, 1.1, 0], [0.6, 0.54, 0.6], 0.6, [0.32, 0.53, 0.23]),
   ]);
 }
 
 function acacia(scene: Scene): Mesh {
   return build('acacia', [
     trunk(scene, 0.75, 0.12),
-    crown(scene, 1, 0.62, 0.38, [-0.08, 0.85, 0], [0.54, 0.58, 0.28]),
-    crown(scene, 1, 0.42, 0.4, [0.3, 1.02, 0.12], [0.58, 0.62, 0.3]),
+    crown(scene, 1, 0.5, 0.32, [-0.08, 0.85, 0], [0.34, 0.37, 0.18]),
+    sprigs(scene, 24, [-0.08, 0.86, 0], [0.54, 0.17, 0.54], 0.46, [0.54, 0.58, 0.28]),
+    sprigs(scene, 12, [0.3, 1.04, 0.12], [0.32, 0.12, 0.32], 0.4, [0.58, 0.62, 0.3]),
   ]);
 }
 
@@ -388,11 +431,14 @@ function conifer(scene: Scene): Mesh {
     cone(scene, 0.68, 0.7, 1.0, [0.21, 0.37, 0.25]),
     cone(scene, 1.08, 0.65, 0.76, [0.24, 0.42, 0.28]),
     cone(scene, 1.45, 0.6, 0.5, [0.28, 0.48, 0.32]),
+    sprigs(scene, 14, [0, 0.46, 0], [0.44, 0.1, 0.44], 0.34, [0.22, 0.4, 0.27], 0.5),
+    sprigs(scene, 11, [0, 0.88, 0], [0.33, 0.1, 0.33], 0.3, [0.25, 0.44, 0.29], 0.5),
+    sprigs(scene, 8, [0, 1.28, 0], [0.2, 0.1, 0.2], 0.25, [0.29, 0.5, 0.33], 0.5),
   ]);
 }
 
 function bush(scene: Scene): Mesh {
-  return build('bush', [crown(scene, 1, 0.85, 0.75, [0, 0.4, 0], [1.1, 1.1, 1.1])]);
+  return build('bush', [sprigs(scene, 8, [0, 0.4, 0], [0.5, 0.4, 0.5], 1.1, [1.1, 1.1, 1.1])]);
 }
 
 function rock(scene: Scene): Mesh {

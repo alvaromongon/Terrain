@@ -1,10 +1,14 @@
+import '@babylonjs/core/Engines/Extensions/engine.dynamicTexture';
 import type { Material } from '@babylonjs/core/Materials/material';
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import type { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { Scene } from '@babylonjs/core/scene';
+import { createRng } from '../gen/random';
 import { detailTexture } from './groundMaterial';
 
 /**
@@ -14,13 +18,15 @@ import { detailTexture } from './groundMaterial';
 export const enum Part {
   Solid = 1,
   /** Se mece con el viento: hierba y palmas. */
-  Blade = 0.7,
-  /** Además es una copa: borde recortado y manchas de hojas. */
-  Leaves = 0.5,
+  Blade = 0.8,
+  /** Volumen de la copa: se mece y lleva manchas suaves. */
+  Crown = 0.6,
+  /** Lámina con un ramillete de hojas dibujado. */
+  Leaves = 0.4,
 }
 
 class FoliagePlugin extends MaterialPluginBase {
-  constructor(material: Material, private readonly noise: RawTexture) {
+  constructor(material: Material, private readonly noise: RawTexture, private readonly leaves: DynamicTexture) {
     super(material, 'Foliage', 200, { FOLIAGE: true }, false);
     this._pluginManager._addPlugin(this);
     this._enable(true);
@@ -30,10 +36,13 @@ class FoliagePlugin extends MaterialPluginBase {
     return 'FoliagePlugin';
   }
   override isReadyForSubMesh(): boolean {
-    return this.noise.isReady();
+    return this.noise.isReady() && this.leaves.isReady();
   }
   override getSamplers(samplers: string[]): void {
-    samplers.push('leafNoise');
+    samplers.push('leafNoise', 'leafSprig');
+  }
+  override getAttributes(attributes: string[]): void {
+    attributes.push('uv');
   }
   override getUniforms() {
     return { ubo: [{ name: 'windTime', size: 1, type: 'float' }], vertex: 'uniform float windTime;' };
@@ -41,50 +50,113 @@ class FoliagePlugin extends MaterialPluginBase {
   override bindForSubMesh(uniforms: UniformBuffer): void {
     uniforms.updateFloat('windTime', (performance.now() / 1000) % 3600);
     uniforms.setTexture('leafNoise', this.noise);
+    uniforms.setTexture('leafSprig', this.leaves);
   }
   override dispose(): void {
     this.noise.dispose();
+    this.leaves.dispose();
   }
 
   override getCustomCode(shader: string): Record<string, string> {
     if (shader === 'vertex') {
       return {
-        CUSTOM_VERTEX_DEFINITIONS: 'varying float vPart;',
+        CUSTOM_VERTEX_DEFINITIONS: `
+        #ifndef UV1
+        attribute vec2 uv;
+        #endif
+        varying float vPart;
+        varying vec2 vSprig;
+        varying vec3 vSpot;
+        varying vec3 vFacing;`,
         CUSTOM_VERTEX_UPDATE_WORLDPOS: `
         vPart = color.a;
-        if (color.a < 0.75) {
-          // Rachas que cruzan la isla con el alisio, más un temblor propio de cada planta.
-          float gust = sin(windTime * 0.9 - worldPos.x * 0.35 + worldPos.z * 0.12);
-          float shiver = sin(windTime * 2.7 + worldPos.x * 3.1 + worldPos.z * 2.3);
-          float reach = max(positionUpdated.y - 0.2, 0.0) * length(finalWorld[0].xyz);
-          worldPos.x += (0.05 * gust + 0.025 * shiver + 0.03) * reach;
-          worldPos.z += 0.03 * shiver * reach;
+        vSprig = uv;
+        // Anclado a la planta, no al mundo: si no, las hojas resbalan por la copa al mecerse.
+        float plantScale = length(finalWorld[0].xyz);
+        vSpot = positionUpdated * plantScale + finalWorld[3].xyz;
+        vFacing = normalUpdated;
+        if (color.a < 0.9) {
+          // Brisa: una inclinación lenta de toda la planta que cruza la isla con el alisio.
+          vec2 root = finalWorld[3].xz;
+          float gust = sin(windTime * 0.7 - root.x * 0.35 + root.y * 0.12) + 0.4 * sin(windTime * 1.3 + root.x * 1.7 + root.y * 2.3);
+          float reach = max(positionUpdated.y - 0.2, 0.0) * plantScale;
+          worldPos.x += 0.018 * gust * reach;
+          worldPos.z += 0.007 * gust * reach;
         }`,
       };
     }
     return {
-      CUSTOM_FRAGMENT_DEFINITIONS: 'uniform sampler2D leafNoise; varying float vPart;',
+      CUSTOM_FRAGMENT_DEFINITIONS: `
+        uniform sampler2D leafNoise;
+        uniform sampler2D leafSprig;
+        varying float vPart;
+        varying vec2 vSprig;
+        varying vec3 vSpot;
+        varying vec3 vFacing;`,
       CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `
-        if (vPart < 0.6) {
+        if (vPart < 0.5) {
+          vec4 sprig = texture2D(leafSprig, vSprig);
+          if (sprig.a < 0.45) discard;
+          // El color viene multiplicado por el alfa: dividirlo evita un cerco oscuro en el borde.
+          baseColor.rgb *= sprig.rgb / sprig.a * 1.45;
+        } else if (vPart < 0.7) {
           float leafDistance = length(vEyePosition.xyz - vPositionW);
           float close = 1.0 / (1.0 + leafDistance * leafDistance * 0.0025);
-          // Por los tres ejes, para que las hojas no se estiren en ningún lado de la copa.
-          vec3 facing = normalW * normalW;
-          vec3 spot = vPositionW * 1.15;
-          vec4 leaves = texture2D(leafNoise, spot.xz) * facing.y + texture2D(leafNoise, spot.xy) * facing.z
-                      + texture2D(leafNoise, spot.zy) * facing.x;
-          // La copa se deshilacha donde se ve de canto: rompe el contorno de polígono.
-          if (abs(dot(normalize(normalW), viewDirectionW)) < leaves.b * 0.75 * close) discard;
-          baseColor.rgb *= 1.0 + (leaves.b - 0.5) * 1.3 * close;
-          normalW = normalize(normalW + (leaves.rbg - 0.5) * 1.1 * close);
+          vec3 facing = normalize(vFacing);
+          facing *= facing;
+          vec3 spot = vSpot * 1.15;
+          float leaves = texture2D(leafNoise, spot.xz).b * facing.y + texture2D(leafNoise, spot.xy).b * facing.z
+                       + texture2D(leafNoise, spot.zy).b * facing.x;
+          baseColor.rgb *= 1.0 + (leaves - 0.5) * 1.1 * close;
         }`,
     };
   }
 }
 
+/** Ramillete de hojas con contorno nítido, en grises: el color lo pone cada especie. */
+function sprigTexture(scene: Scene): DynamicTexture {
+  const side = 256;
+  const texture = new DynamicTexture('sprig', side, scene, true);
+  const ctx = texture.getContext() as CanvasRenderingContext2D;
+  const rng = createRng(5);
+  ctx.clearRect(0, 0, side, side);
+  ctx.translate(side / 2, side / 2);
+  // De atrás adelante: las de fuera primero y más oscuras.
+  const count = 46;
+  for (let k = 0; k < count; k++) {
+    const front = k / count;
+    const length = side * (0.15 + 0.06 * rng());
+    const width = length * (0.24 + 0.08 * rng());
+    const tone = Math.round(105 + 85 * front + 50 * rng());
+    ctx.save();
+    ctx.rotate(rng() * Math.PI * 2);
+    ctx.translate(side * 0.31 * (1 - front) * (0.75 + 0.35 * rng()), 0);
+    ctx.rotate((rng() - 0.5) * 1.3);
+    ctx.beginPath();
+    ctx.moveTo(-length * 0.4, 0);
+    ctx.quadraticCurveTo(length * 0.1, -width * 1.5, length * 0.65, 0);
+    ctx.quadraticCurveTo(length * 0.1, width * 1.5, -length * 0.4, 0);
+    ctx.fillStyle = `rgb(${tone}, ${tone}, ${tone})`;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-length * 0.4, 0);
+    ctx.lineTo(length * 0.5, 0);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+  texture.update(true, true);
+  texture.wrapU = texture.wrapV = Texture.CLAMP_ADDRESSMODE;
+  texture.anisotropicFilteringLevel = 4;
+  return texture;
+}
+
 export function createFoliageMaterial(scene: Scene): StandardMaterial {
   const material = new StandardMaterial('trees', scene);
   material.specularColor = Color3.Black();
-  new FoliagePlugin(material, detailTexture(scene));
+  // Las láminas de hojas se ven por los dos lados.
+  material.backFaceCulling = false;
+  new FoliagePlugin(material, detailTexture(scene), sprigTexture(scene));
   return material;
 }
