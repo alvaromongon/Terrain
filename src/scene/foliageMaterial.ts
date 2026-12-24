@@ -25,6 +25,14 @@ export const enum Part {
   Leaves = 0.4,
 }
 
+/**
+ * Atributos con la forma que toma la planta de lejos: posición y distancia a la que ya la ha
+ * tomado del todo (0 si no cambia), normal y color.
+ */
+export const FAR = 'far';
+export const FAR_NORMAL = 'farNormal';
+export const FAR_COLOR = 'farColor';
+
 class FoliagePlugin extends MaterialPluginBase {
   constructor(material: Material, private readonly noise: RawTexture, private readonly leaves: DynamicTexture) {
     super(material, 'Foliage', 200, { FOLIAGE: true }, false);
@@ -42,12 +50,16 @@ class FoliagePlugin extends MaterialPluginBase {
     samplers.push('leafNoise', 'leafSprig');
   }
   override getAttributes(attributes: string[]): void {
-    attributes.push('uv');
+    attributes.push('uv', FAR, FAR_NORMAL, FAR_COLOR);
   }
   override getUniforms() {
-    return { ubo: [{ name: 'windTime', size: 1, type: 'float' }], vertex: 'uniform float windTime;' };
+    return {
+      ubo: [{ name: 'windTime', size: 1, type: 'float' }, { name: 'plantEye', size: 3, type: 'vec3' }],
+      vertex: 'uniform float windTime; uniform vec3 plantEye;',
+    };
   }
-  override bindForSubMesh(uniforms: UniformBuffer): void {
+  override bindForSubMesh(uniforms: UniformBuffer, scene: Scene): void {
+    uniforms.updateVector3('plantEye', scene.activeCamera!.globalPosition);
     uniforms.updateFloat('windTime', (performance.now() / 1000) % 3600);
     uniforms.setTexture('leafNoise', this.noise);
     uniforms.setTexture('leafSprig', this.leaves);
@@ -64,10 +76,24 @@ class FoliagePlugin extends MaterialPluginBase {
         #ifndef UV1
         attribute vec2 uv;
         #endif
+        attribute vec4 far;
+        attribute vec3 farNormal;
+        attribute vec3 farColor;
         varying float vPart;
         varying vec2 vSprig;
         varying vec3 vSpot;
         varying vec3 vFacing;`,
+        CUSTOM_VERTEX_UPDATE_POSITION: `
+        #ifdef INSTANCES
+        if (far.w > 0.0) {
+          // Cada planta cambia a su distancia, algo distinta de la de su vecina: no se ve un frente.
+          float range = far.w * (0.9 + 0.1 * fract(sin(dot(world3.xz, vec2(12.9898, 78.233))) * 43758.5453));
+          float away = smoothstep(range * 0.5, range, distance(plantEye, world3.xyz));
+          positionUpdated = mix(positionUpdated, far.xyz, away);
+          normalUpdated = normalize(mix(normalUpdated, farNormal, away));
+          colorUpdated.rgb = mix(colorUpdated.rgb, farColor, away);
+        }
+        #endif`,
         CUSTOM_VERTEX_UPDATE_WORLDPOS: `
         vPart = color.a;
         vSprig = uv;
@@ -101,13 +127,13 @@ class FoliagePlugin extends MaterialPluginBase {
           baseColor.rgb *= sprig.rgb / sprig.a * 1.45;
         } else if (vPart < 0.7) {
           float leafDistance = length(vEyePosition.xyz - vPositionW);
-          float close = 1.0 / (1.0 + leafDistance * leafDistance * 0.0025);
+          float close = 1.0 / (1.0 + leafDistance * leafDistance * 0.0004);
           vec3 facing = normalize(vFacing);
           facing *= facing;
           vec3 spot = vSpot * 1.15;
           float leaves = texture2D(leafNoise, spot.xz).b * facing.y + texture2D(leafNoise, spot.xy).b * facing.z
                        + texture2D(leafNoise, spot.zy).b * facing.x;
-          baseColor.rgb *= 1.0 + (leaves - 0.5) * 1.1 * close;
+          baseColor.rgb *= 1.0 + (leaves - 0.5) * 1.5 * close;
         }`,
     };
   }
