@@ -19,12 +19,14 @@ export const enum Part {
   /** Roca: cada una se talla distinta según dónde está. */
   Stone = 2,
   Solid = 1,
-  /** Se mece con el viento: hierba y palmas. */
+  /** Se mece con el viento: hierba. */
   Blade = 0.8,
   /** Volumen de la copa: se mece y lleva manchas suaves. */
   Crown = 0.6,
   /** Lámina con un ramillete de hojas dibujado. */
   Leaves = 0.4,
+  /** Hoja de palma: los foliolos se recortan aquí. */
+  Frond = 0.2,
 }
 
 /**
@@ -145,6 +147,17 @@ class FoliagePlugin extends MaterialPluginBase {
           baseColor.rgb *= 1.0 + (grain.b - 0.5) * 0.8 + (veins - 0.5) * 0.45;
           float moss = damp * smoothstep(0.45, 0.8, face.y + (grain.b - 0.5) * 0.9);
           baseColor.rgb = mix(baseColor.rgb, vec3(0.25, 0.38, 0.13) * (0.7 + 0.7 * grain.b), moss * 0.85);
+        } else if (vPart < 0.3) {
+          // u va de borde a borde y v del tallo a la punta.
+          float across = abs(vSprig.x * 2.0 - 1.0), along = vSprig.y;
+          float outline = smoothstep(0.0, 0.18, along) * (1.0 - 0.75 * along * along);
+          // Los foliolos apuntan hacia la punta. De lejos, cuando no caben en un píxel, se funden.
+          float stripe = along * 17.0 - across * 2.6;
+          float blur = clamp(fwidth(stripe) * 1.6, 0.0, 1.0);
+          float gap = abs(fract(stripe) - 0.5) * 2.0;
+          float cut = mix(gap, 0.0, blur);
+          if (across > outline || (across > 0.09 && cut > 0.98 - 0.85 * across / max(outline, 0.05))) discard;
+          baseColor.rgb *= 1.0 + 0.35 * (0.5 - gap) * (1.0 - blur) + 0.22 * smoothstep(0.1, 0.03, across);
         } else if (vPart < 0.5) {
           vec4 sprig = texture2D(leafSprig, vSprig);
           if (sprig.a < 0.45) discard;

@@ -97,8 +97,8 @@ ${shoreGlsl(this.size)}`,
         vec3 shoreInfo = shoreAt(texture2D(shoreMap, shoreUv(gp)), coastState.z);
         float highShore = shoreAt(texture2D(shoreMap, shoreUv(gp)), 0.0).x;
         float beach = smoothstep(-1.5, -0.7, highShore + (broad.b - 0.5) * 1.3) * smoothstep(0.8, 0.93, slopeNormal.y)
-                    * smoothstep(0.98, 1.08, baseColor.r / max(baseColor.g, 0.01)) * smoothstep(0.25, 0.4, baseColor.r);
-        baseColor.rgb = mix(baseColor.rgb, vec3(0.95, 0.86, 0.68), beach * 0.85 * (1.0 - smoothstep(1.5, 5.0, highShore) * 0.6));
+                    * smoothstep(0.98, 1.08, baseColor.r / max(baseColor.g, 0.01)) * smoothstep(0.18, 0.28, baseColor.r);
+        baseColor.rgb = mix(baseColor.rgb, vec3(0.95, 0.86, 0.68) * clamp(baseColor.r * 1.75, 0.62, 1.0), beach * 0.85 * (1.0 - smoothstep(1.5, 5.0, highShore) * 0.6));
 
         float rocky = smoothstep(0.86, 0.68, slopeNormal.y);
         // En las paredes la proyección desde arriba se estira: se usan las dos laterales.
@@ -112,7 +112,8 @@ ${shoreGlsl(this.size)}`,
         vec2 cell = vec2(gp.x / ${world} + 0.5, 0.5 - gp.y / ${world}) * (${n} - 1.0);
         vec2 fieldUv = (cell * ${RIVER_FIELD_SCALE.toFixed(1)} + 0.5) / (${n} * ${RIVER_FIELD_SCALE.toFixed(1)});
         float bank = (texture2D(riverField, fieldUv).r * 255.0 - 128.0) / 127.0 * ${RIVER_FIELD_REACH.toFixed(1)};
-        bank += (fine.b - 0.5) * 0.25 * close;
+        // En las cascadas ese ruido se estiraría en dientes de sierra.
+        bank += (fine.b - 0.5) * 0.25 * close * smoothstep(0.6, 0.92, slopeNormal.y);
         // El borde ocupa siempre un píxel, y de lejos el cauce se ensancha para no perderse.
         float px = length(fwidth(cell)) * 0.7;
         float above = vPositionW.y - coastState.x;

@@ -89,8 +89,8 @@ export class Vegetation {
     const round = crown(scene, 0.68, 0.95, [0.04, 0.95, 0.03], [0.27, 0.45, 0.19]);
     const pointed = cone(scene, 0.95, 1.5, 0.95, [0.22, 0.39, 0.26]);
     const flat = crown(scene, 0.62, 0.42, [0, 0.75, 0], [0.47, 0.51, 0.24]);
-    this.full = [palm(scene, 7), broadleaf(scene, round), conifer(scene, pointed), acacia(scene, flat)];
-    this.simple = [palm(scene, 4), build('broadleaf-far', [round]), build('conifer-far', [pointed]), build('acacia-far', [flat])];
+    this.full = [palm(scene, 9), broadleaf(scene, round), conifer(scene, pointed), acacia(scene, flat)];
+    this.simple = [palm(scene, FEW_FRONDS), build('broadleaf-far', [trunk(scene, 0.7, 0.16), round]), build('conifer-far', [pointed]), build('acacia-far', [trunk(scene, 0.75, 0.12), flat])];
     this.undergrowth = [grass(scene), bush(scene), rock(scene)];
     for (const mesh of [...this.full, ...this.simple, ...this.undergrowth]) {
       mesh.material = this.material;
@@ -395,8 +395,7 @@ function build(name: string, pieces: Piece[]): Mesh {
 function trunk(scene: Scene, height: number, diameter: number): Piece {
   const mesh = CreateCylinder('trunk', { height, diameterBottom: diameter, diameterTop: diameter * 0.6, tessellation: 4, cap: Mesh.NO_CAP }, scene);
   mesh.position.y = height / 2;
-  // De lejos adelgaza hasta desaparecer: las copas lejanas no llevan tronco.
-  return { mesh, color: BARK, part: Part.Solid, far: ([, y]) => ({ at: [0, y, 0] }) };
+  return { mesh, color: BARK, part: Part.Solid };
 }
 
 function blob(scene: Scene, radius: number, flat: number, at: Rgb): Mesh {
@@ -429,7 +428,7 @@ function leafy(mesh: Mesh, color: Rgb): Omit<Silhouette, 'onto'> {
 }
 
 /** Láminas con ramilletes repartidas por un elipsoide: el follaje que se ve de cerca. */
-function sprigs(scene: Scene, count: number, at: Rgb, radius: Rgb, size: number, color: Rgb, to?: Silhouette, droop = 0): Piece {
+function sprigs(scene: Scene, count: number, at: Rgb, radius: Rgb, size: number, color: Rgb, to?: Silhouette): Piece {
   const rng = createRng(count * 31 + Math.round(at[1] * 100));
   const positions: number[] = [];
   const normals: number[] = [];
@@ -444,7 +443,7 @@ function sprigs(scene: Scene, count: number, at: Rgb, radius: Rgb, size: number,
     const a = k * 2.39996;
     const out = new Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
     // Ni tangente a la copa (de canto desaparecería) ni al azar del todo.
-    const face = out.scale(0.7).add(new Vector3(rng() - 0.5, rng() - 0.5 + droop, rng() - 0.5)).normalize();
+    const face = out.scale(0.7).add(new Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5)).normalize();
     const side = Vector3.Cross(face, Math.abs(face.y) > 0.9 ? Vector3.Right() : Vector3.Up()).normalize();
     const up = Vector3.Cross(side, face);
     const [c, s] = [Math.cos(rng() * 6.28), Math.sin(rng() * 6.28)];
@@ -525,15 +524,50 @@ function cone(scene: Scene, y: number, height: number, diameter: number, color: 
   };
 }
 
+/** Pisos de ramas caídas alrededor del tronco: [altura, largo, cuántas]. */
+function branches(scene: Scene, tiers: [number, number, number][], color: Rgb, to: Silhouette): Piece {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const shade: number[] = [];
+  const centers: Rgb[] = [];
+  tiers.forEach(([y, length, count], tier) => {
+    for (let k = 0; k < count; k++) {
+      const a = ((k + tier * 0.5) / count) * Math.PI * 2;
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      const base = positions.length / 3;
+      centers.push([c * length * 0.5, y, s * length * 0.5]);
+      for (const [r, h, v] of [[0.03, 0.05, 0.12], [length, -0.32 * length, 1]]) {
+        for (const side of [-1, 0, 1]) {
+          const w = length * 0.42 * side;
+          positions.push(c * r - s * w, y + h - Math.abs(w) * 0.35, s * r + c * w);
+          const n = new Vector3(c * 0.6 - s * side * 0.35, 0.75, s * 0.6 + c * side * 0.35).normalize();
+          normals.push(n.x, n.y, n.z);
+          uvs.push((side + 1) / 2, v);
+          shade.push((0.62 + 0.5 * v) * (0.85 + 0.08 * tier));
+        }
+      }
+      indices.push(base, base + 1, base + 3, base + 1, base + 4, base + 3, base + 1, base + 2, base + 4, base + 2, base + 5, base + 4);
+    }
+  });
+  const data = new VertexData();
+  Object.assign(data, { positions, normals, uvs, indices });
+  const mesh = new Mesh('branches', scene);
+  data.applyToMesh(mesh);
+  return {
+    mesh, color, part: Part.Frond, shade: Float32Array.from(shade),
+    far: (_, i) => settle(to, to.onto(centers[Math.floor(i / 6)])),
+  };
+}
+
 function conifer(scene: Scene, far: Silhouette): Mesh {
   return build('conifer', [
-    trunk(scene, 0.5, 0.14),
-    cone(scene, 0.68, 0.7, 1.0, [0.21, 0.37, 0.25], far),
-    cone(scene, 1.08, 0.65, 0.76, [0.24, 0.42, 0.28], far),
-    cone(scene, 1.45, 0.6, 0.5, [0.28, 0.48, 0.32], far),
-    sprigs(scene, 14, [0, 0.46, 0], [0.44, 0.1, 0.44], 0.34, [0.22, 0.4, 0.27], far, 0.5),
-    sprigs(scene, 11, [0, 0.88, 0], [0.33, 0.1, 0.33], 0.3, [0.25, 0.44, 0.29], far, 0.5),
-    sprigs(scene, 8, [0, 1.28, 0], [0.2, 0.1, 0.2], 0.25, [0.29, 0.5, 0.33], far, 0.5),
+    // El cono lejano llega al suelo: el tronco se encoge dentro.
+    { ...trunk(scene, 0.6, 0.14), far: () => ({ at: [0, 0.3, 0] }) },
+    // Relleno oscuro para que no se transparente entre las ramas.
+    cone(scene, 1, 1.4, 0.5, [0.12, 0.22, 0.15], far),
+    branches(scene, [[0.5, 0.56, 7], [0.76, 0.48, 7], [1.02, 0.39, 6], [1.27, 0.29, 5], [1.5, 0.19, 4]], [0.24, 0.43, 0.27], far),
   ]);
 }
 
@@ -560,7 +594,7 @@ function grass(scene: Scene): Mesh {
     const lean = r + 0.35;
     const b = positions.length / 3;
     positions.push(c * r - s * 0.1, 0, s * r + c * 0.1, c * r + s * 0.1, 0, s * r - c * 0.1, c * lean, 1.1 - 0.09 * k, s * lean);
-    indices.push(b, b + 1, b + 2, b, b + 2, b + 1);
+    indices.push(b, b + 1, b + 2);
   }
   const mesh = foliage(scene, 'grass', positions, indices);
   const colors = new Float32Array((positions.length / 3) * 4);
@@ -570,7 +604,7 @@ function grass(scene: Scene): Mesh {
   return sprout(mesh);
 }
 
-/** Láminas vistas por ambos lados, iluminadas como si miraran al cielo. */
+/** Láminas sueltas, iluminadas como si miraran al cielo. */
 function foliage(scene: Scene, name: string, positions: number[], indices: number[]): Mesh {
   const data = new VertexData();
   data.positions = positions;
@@ -583,37 +617,64 @@ function foliage(scene: Scene, name: string, positions: number[], indices: numbe
 }
 
 /** Hojas de una palma simple. */
-const FEW_FRONDS = 4;
+const FEW_FRONDS = 5;
+const PALM_HEIGHT = 1.5;
+/** Cuánto se vence el tronco a cada altura. */
+const lean = (y: number) => 0.24 * (y / PALM_HEIGHT) ** 2;
 
 function palm(scene: Scene, fronds: number): Mesh {
-  // Cada hoja son dos cuadriláteros que caen desde la copa, con cara por ambos lados.
-  const indices: number[] = [];
-  const spread = (angle: (k: number) => number) => {
+  // Cada hoja es un arco de tres tramos con el nervio en alto y los lados caídos.
+  const ribs = [[0.02, 0, 0.1], [0.38, 0.2, 0.16], [0.8, 0.08, 0.16], [1.14, -0.32, 0.1]];
+  const spread = (angle: (k: number) => number, level: (k: number) => number) => {
     const positions: number[] = [];
+    const normals: number[] = [];
     for (let k = 0; k < fronds; k++) {
       const [c, s] = [Math.cos(angle(k)), Math.sin(angle(k))];
-      for (const [r, y, w] of [[0, 1.5, 0.05], [0.42, 1.62, 0.16], [0.85, 1.28, 0.03]]) {
-        positions.push(c * r - s * w, y, s * r + c * w, c * r + s * w, y, s * r - c * w);
+      for (const [r, h, w] of ribs) {
+        // Las hojas viejas cuelgan más.
+        const y = PALM_HEIGHT + h - level(k) * r * r;
+        for (const side of [-1, 0, 1]) {
+          positions.push(lean(PALM_HEIGHT) + c * r - s * w * side, y - Math.abs(side) * w * 0.45, s * r + c * w * side);
+          const n = new Vector3(c * (0.25 + 0.4 * r) - s * side * 0.35, 0.9, s * (0.25 + 0.4 * r) + c * side * 0.35).normalize();
+          normals.push(n.x, n.y, n.z);
+        }
       }
     }
-    return positions;
+    return { positions, normals };
   };
+  const indices: number[] = [];
+  const uvs: number[] = [];
+  const shade: number[] = [];
   for (let k = 0; k < fronds; k++) {
-    for (const q of [k * 6, k * 6 + 2]) {
-      indices.push(q, q + 1, q + 2, q + 1, q + 3, q + 2, q, q + 2, q + 1, q + 1, q + 2, q + 3);
+    for (let row = 0; row < ribs.length; row++) {
+      for (let j = 0; j < 3; j++) {
+        uvs.push(j / 2, row / (ribs.length - 1));
+        shade.push((0.7 + 0.13 * row) * (0.88 + 0.08 * (k % 4)));
+        const v = (k * ribs.length + row) * 3 + j;
+        if (row < ribs.length - 1 && j < 2) indices.push(v, v + 1, v + 3, v + 1, v + 4, v + 3);
+      }
     }
   }
-  const leaves = foliage(scene, 'leaves', spread((k) => (k / fronds) * Math.PI * 2), indices);
+  const near = spread((k) => (k / fronds) * Math.PI * 2, (k) => (fronds === FEW_FRONDS ? 0.2 : (k % 3) * 0.2));
   // De lejos, las hojas de más se pliegan sobre las de la palma simple.
-  const folded = spread((k) => (Math.floor((k * FEW_FRONDS) / fronds) / FEW_FRONDS) * Math.PI * 2);
-  const far: Morph = (_, i) => {
-    // La malla facetada repite los vértices en el orden de los índices.
-    const t = i - (i % 3);
-    const [a, b, c] = [0, 1, 2].map((k) => Vector3.FromArray(folded, indices[t + k] * 3));
-    const normal = Vector3.Cross(a.subtract(b), c.subtract(b)).normalize();
-    return { at: vertexAt(folded, indices[i]), normal: [normal.x, normal.y, normal.z] };
-  };
-  const { far: _thin, ...stem } = trunk(scene, 1.5, 0.12);
-  const simple = fronds === FEW_FRONDS;
-  return build('palm', [stem, { mesh: leaves, color: [0.38, 0.56, 0.24], part: Part.Blade, far: simple ? undefined : far }]);
+  const folded = spread((k) => (Math.floor((k * FEW_FRONDS) / fronds) / FEW_FRONDS) * Math.PI * 2, () => 0.2);
+  const data = new VertexData();
+  Object.assign(data, { positions: near.positions, normals: near.normals, uvs, indices });
+  const leaves = new Mesh('fronds', scene);
+  data.applyToMesh(leaves);
+
+  const stem = CreateCylinder('trunk', { height: PALM_HEIGHT, diameterBottom: 0.13, diameterTop: 0.07, tessellation: 4, subdivisions: 3, cap: Mesh.NO_CAP }, scene);
+  const p = stem.getVerticesData(VertexBuffer.PositionKind)!;
+  for (let i = 0; i < p.length; i += 3) {
+    p[i + 1] += PALM_HEIGHT / 2;
+    p[i] += lean(p[i + 1]);
+  }
+  stem.setVerticesData(VertexBuffer.PositionKind, p);
+  return build('palm', [
+    { mesh: stem, color: [0.5, 0.42, 0.32], part: Part.Solid },
+    {
+      mesh: leaves, color: [0.36, 0.53, 0.2], part: Part.Frond, shade: Float32Array.from(shade),
+      far: fronds === FEW_FRONDS ? undefined : (_, i) => ({ at: vertexAt(folded.positions, i), normal: vertexAt(folded.normals, i) }),
+    },
+  ]);
 }
