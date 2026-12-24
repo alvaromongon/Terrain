@@ -8,6 +8,7 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Plane } from '@babylonjs/core/Maths/math.plane';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
+import { Biome } from '../gen/biomes';
 import { riverDistance } from '../gen/hydrology';
 import { Tree, TREE_STRIDE, type Island } from '../gen/island';
 import { createRng } from '../gen/random';
@@ -228,7 +229,7 @@ export class Vegetation {
       if (kind === Plant.Rock ? bank < -0.3 : bank < 0.15) continue;
 
       const light = 0.8 + 0.4 * tint;
-      const color: Rgb = kind === Plant.Rock ? [light, light, light] : mul(growth.tone, light);
+      const color: Rgb = kind === Plant.Rock ? mul(ROCK_TONE[island.biome[i]] ?? [1, 1, 1], light) : mul(growth.tone, light);
       const scale = kind === Plant.Rock ? 0.05 + 0.2 * size * size * size : kind === Plant.Bush ? 0.1 + 0.13 * size : 0.09 + 0.08 * size;
       batches[kind].add(toWorldX(x, n), ground.at(x, y) - 0.01, toWorldZ(y, n), turn * 6.28, scale, 0.75 + 0.5 * tint, color,
         kind === Plant.Rock ? 0 : THIRST[island.biome[i]]);
@@ -259,6 +260,18 @@ const GROWTH: readonly Growth[] = [
   growth(0.25, 0.3, 0, [0.26, 0.42, 0.2]),
   growth(0, 0.004, 0.14, [0.45, 0.45, 0.35]),
 ];
+/** Tinte de la roca: negra en la lava, clara en la playa y verdosa donde es húmedo. */
+const ROCK_TONE: Partial<Record<number, Rgb>> = {
+  [Biome.Beach]: [1.35, 1.32, 1.28],
+  [Biome.Arid]: [1.16, 1.12, 1],
+  [Biome.Savanna]: [1.1, 1.1, 1.02],
+  [Biome.Woodland]: [1, 1.08, 0.98],
+  [Biome.Rainforest]: [0.84, 1.02, 0.86],
+  [Biome.MontaneForest]: [0.96, 1.08, 1],
+  [Biome.CloudForest]: [0.84, 1.02, 0.9],
+  [Biome.Mangrove]: [0.84, 1, 0.86],
+  [Biome.Lava]: [0.55, 0.53, 0.55],
+};
 const mul = (c: Rgb, f: number): Rgb => [c[0] * f, c[1] * f, c[2] * f];
 
 class BatchBuilder {
@@ -529,15 +542,11 @@ function bush(scene: Scene): Mesh {
 }
 
 function rock(scene: Scene): Mesh {
-  const mesh = blob(scene, 1, 0.65, [0, 0.2, 0]);
+  const mesh = CreateIcoSphere('rock', { radius: 1, subdivisions: 2, flat: false }, scene);
   const p = mesh.getVerticesData(VertexBuffer.PositionKind)!;
-  for (let i = 0; i < p.length; i += 3) {
-    // Deforma según la posición, para que los vértices repetidos sigan juntos.
-    const f = 1 + 0.22 * Math.sin(p[i] * 7 + p[i + 1] * 5) + 0.15 * Math.sin(p[i + 2] * 9);
-    for (let k = 0; k < 3; k++) p[i + k] *= f;
-  }
-  mesh.setVerticesData(VertexBuffer.PositionKind, p);
-  return sprout(build('rock', [{ mesh, color: [0.52, 0.48, 0.43], part: Part.Solid }]));
+  // Más oscura por la base, donde toca el suelo.
+  const shade = Float32Array.from({ length: p.length / 3 }, (_, i) => 0.72 + 0.4 * Math.min(1, Math.max(0, p[i * 3 + 1] + 0.3)));
+  return sprout(build('rock', [{ mesh, color: [0.54, 0.52, 0.48], part: Part.Stone, shade }]));
 }
 
 function grass(scene: Scene): Mesh {
