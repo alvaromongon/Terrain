@@ -72,6 +72,9 @@ Se empezaba con 5 personas, la mitad trabajaba, y al llenar el cupo de comida na
 El simulador de la isla (`src/gen`): datos deterministas y con tests. No sabe nada de gráficos.
 
 - Suelo fértil tras la crecida **[P]**.
+- **[A]** No todas las islas tienen volcán: la semilla lo decide, sin guardar nada. Con volcán activo, el suelo de lava antigua y ceniza es más productivo, como en las laderas del Etna, y hay una pequeña probabilidad de erupción que cubra parte de la isla.
+  - **[P]** Reparto: 35 % activo, 40 % apagado (buen suelo, sin riesgo), 25 % sin volcán visible.
+  - **[P]** La lava reciente es estéril; la antigua es la mejor tierra en el lado húmedo y tarda más en el seco. La erupción avisa antes, baja por los valles, arruina la cosecha cercana y años después mejora el suelo.
 - Erosión por tala, años secos, ciclones y volcán (tabla de arriba).
 - Vida: marisco en bajamar, peces en la laguna **[P]**.
 

@@ -1,5 +1,5 @@
 import { BIOMES, Biome, classify, type RainBands } from './biomes';
-import { accumulate, buildRiverField, computeDrainage, erode, riverDistance, traceRivers, type River } from './hydrology';
+import { accumulate, buildRiverField, computeDrainage, erode, riverDistance, shapeRivers, traceRivers, type River } from './hydrology';
 import { buildSeaFloor, findLandings } from './sea';
 import { floodRisk, markPermanent } from './seasons';
 import { ashAt, carveCrater, coneHeight, placeVolcanoes, shieldUplift, type Volcano } from './volcanoes';
@@ -22,8 +22,8 @@ export interface Island {
   rivers: River[];
   /** Distancia a la orilla del río más cercano, lado `size * RIVER_FIELD_SCALE`. Ver `riverDistance`. */
   riverField: Uint8Array<ArrayBuffer>;
-  /** Régimen del río más cercano, en la misma malla: 255 permanente, 0 torrente. */
-  riverRegime: Uint8Array<ArrayBuffer>;
+  /** Régimen, corriente y anchura del río más cercano. Ver `RiverField.current`. */
+  riverCurrent: Uint8Array<ArrayBuffer>;
   /** Riesgo de inundación por celda. Ver `floodRisk`. */
   flood: Float32Array;
   /** Coral, 0..1. */
@@ -73,14 +73,15 @@ export function generateIsland(seed: number, size = 512): Island {
 
   const rivers = traceRivers(flow, net, size, 0.03);
   markPermanent(rivers, rain, net);
+  shapeRivers(rivers, height, size, seed);
   const flood = floodRisk(height, flow, rivers, net, size);
   const { reef, swell } = buildSeaFloor(seed, height, flow, rivers, size);
   const landing = findLandings({ height, size });
-  const { distance: riverField, regime: riverRegime } = buildRiverField(rivers, size);
+  const { distance: riverField, current: riverCurrent } = buildRiverField(rivers, size);
   const trees = plantTrees(seed, height, biome, riverField, size);
   const colorSize = size * 2;
   const color = paintGround(seed, height, rain, reef, volcanoes, bands, size, colorSize);
-  return { seed, size, height, volcanoes, rain, biome, flow, receiver: net.receiver, rivers, riverField, riverRegime, flood, reef, swell, landing, trees, color, colorSize };
+  return { seed, size, height, volcanoes, rain, biome, flow, receiver: net.receiver, rivers, riverField, riverCurrent, flood, reef, swell, landing, trees, color, colorSize };
 }
 
 function buildHeight(seed: number, size: number): { height: Float32Array; volcanoes: Volcano[] } {

@@ -9,7 +9,7 @@ import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { Scene } from '@babylonjs/core/scene';
 import { FLOOD_RARE, FLOOD_SAFE, FLOOD_YEARLY } from '../gen/seasons';
-import { RIVER_FIELD_REACH, RIVER_FIELD_SCALE } from '../gen/hydrology';
+import { RIVER_CURRENT_SCALE, RIVER_FIELD_REACH, RIVER_FIELD_SCALE } from '../gen/hydrology';
 import type { Island } from '../gen/island';
 import { hash2 } from '../gen/random';
 import { Landing } from '../gen/sea';
@@ -71,6 +71,11 @@ class GroundPlugin extends MaterialPluginBase {
       CUSTOM_FRAGMENT_DEFINITIONS: `
 ${SAMPLERS.map((s) => `uniform sampler2D ${s};`).join('\n')}
         float riverShine = 0.0;
+        // Vetas a lo largo de la corriente: el mismo ruido leído en tres puntos seguidos.
+        float streaks(vec2 p, vec2 along, float lod) {
+          return (textureLod(detailNoise, p, lod).b + textureLod(detailNoise, p + along, lod).b
+                + textureLod(detailNoise, p - along, lod).b) / 3.0;
+        }
 ${shoreGlsl(this.size)}`,
       CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `
         float groundTime = groundState.x, dry = groundState.y, flood = groundState.z, risk = groundState.w;
@@ -112,47 +117,73 @@ ${shoreGlsl(this.size)}`,
         vec2 cell = vec2(gp.x / ${world} + 0.5, 0.5 - gp.y / ${world}) * (${n} - 1.0);
         vec2 fieldUv = (cell * ${RIVER_FIELD_SCALE.toFixed(1)} + 0.5) / (${n} * ${RIVER_FIELD_SCALE.toFixed(1)});
         float bank = (texture2D(riverField, fieldUv).r * 255.0 - 128.0) / 127.0 * ${RIVER_FIELD_REACH.toFixed(1)};
-        // En las cascadas ese ruido se estiraría en dientes de sierra.
-        bank += (fine.b - 0.5) * 0.25 * close * smoothstep(0.6, 0.92, slopeNormal.y);
         // El borde ocupa siempre un píxel, y de lejos el cauce se ensancha para no perderse.
         float px = length(fwidth(cell)) * 0.7;
         float above = vPositionW.y - coastState.x;
         float shore = smoothstep(0.0, 0.015, above);
         float channel = (1.0 - smoothstep(-px, px, bank - px * 0.4)) * shore;
+        // Dentro de una rama no hay derivadas: el nivel de detalle se calcula fuera, y una sola vez.
+        float streamLod = log2(max(length(fwidth(gp)) * 256.0 * 1.6 * 0.7, 1.0));
+        float river = 0.0, flow = 0.5;
+        // Lejos de los ríos no se calcula nada de esto: son muchas lecturas de textura.
+        if (bank < 1.2 + px * 1.5) {
+        vec4 current = textureLod(riverCurrent, fieldUv, 0.0);
         // En la seca los torrentes desaparecen y los permanentes encogen: queda el lecho a la vista.
-        float regime = smoothstep(0.35, 0.65, texture2D(riverRegime, fieldUv).r);
-        float ebb = dry * mix(3.0, 0.14, regime);
-        float river = (1.0 - smoothstep(-px, px, bank + ebb - px * 0.4)) * shore;
-        baseColor.rgb *= mix(0.62, 1.0, smoothstep(0.0, 0.7, bank));
+        float regime = smoothstep(0.35, 0.65, current.r);
+        float halfWidth = max(current.a * 2.0, 0.1);
+        float ebb = dry * mix(3.0, 0.3 * halfWidth, regime);
+        float edge = bank + ebb;
+        river = (1.0 - smoothstep(-px, px, edge - px * 0.4)) * shore;
 
-        vec4 cobbles = texture2D(detailNoise, gp * 1.7);
-        vec3 bed = mix(vec3(0.42, 0.38, 0.33), vec3(0.80, 0.75, 0.66), smoothstep(0.3, 0.75, cobbles.b));
-        baseColor.rgb = mix(baseColor.rgb, bed, channel * 0.92);
+        // Ribera: tierra húmeda y, a manchas, grava; más ancha en el llano.
+        float gentle = smoothstep(0.86, 0.97, slopeNormal.y);
+        float pebbles = textureLod(detailNoise, gp * 1.7, streamLod).b;
+        float patches = smoothstep(0.42, 0.62, broad.b);
+        float strand = mix(0.06, 0.55, patches * gentle) * min(1.0, halfWidth * 1.6) + (pebbles - 0.5) * 0.3 * close;
+        vec3 bed = mix(vec3(0.34, 0.31, 0.26), vec3(0.72, 0.67, 0.57), smoothstep(0.3, 0.72, pebbles));
+        baseColor.rgb *= mix(0.6, 1.0, smoothstep(0.0, 0.9, bank + (fine.b - 0.5) * 0.3 * close));
+        float gravel = max(channel, (1.0 - smoothstep(-0.05, 0.1, bank - strand)) * shore);
+        baseColor.rgb = mix(baseColor.rgb, bed * mix(0.6, 1.0, smoothstep(0.0, 0.35, edge)), gravel * 0.92);
 
-        // Corriente: dos fases desfasadas del mismo ruido, arrastrado ladera abajo.
-        vec2 down = slopeNormal.xz * 1.6;
-        float p0 = fract(groundTime * 0.5), p1 = fract(groundTime * 0.5 + 0.5);
-        float flow = mix(texture2D(detailNoise, gp * 1.1 - down * p0).b,
-                         texture2D(detailNoise, gp * 1.1 - down * p1 + 0.5).b, abs(p0 * 2.0 - 1.0));
-        float rapids = smoothstep(0.93, 0.7, slopeNormal.y) * smoothstep(0.42, 0.7, flow) * close;
-        vec3 stream = mix(vec3(0.10, 0.33, 0.40), vec3(0.20, 0.50, 0.56), flow);
-        vec3 mud = mix(vec3(0.42, 0.29, 0.15), vec3(0.62, 0.47, 0.28), flow);
-        stream = mix(stream, mud, flood * 0.75);
-        stream = mix(stream, vec3(0.9, 0.96, 0.97), rapids);
-        baseColor.rgb = mix(baseColor.rgb, stream, river * 0.94);
-        normalW = normalize(mix(normalW, vec3((flow - 0.5) * 0.5, 1.0, (flow - 0.5) * 0.3), river * 0.6));
+        // Corriente: dos fases del mismo dibujo, arrastradas río abajo; más deprisa en pendiente.
+        vec2 heading = vec2(current.g, 0.0 - current.b) * 255.0 - vec2(128.0, -128.0);
+        heading /= max(length(heading), 1.0);
+        // La pendiente que cuenta es la del agua, no la del talud del cauce.
+        float steep = smoothstep(0.15, 0.8, dot(slopeNormal.xz, heading) / max(slopeNormal.y, 0.1));
+        if (river > 0.0 && close > 0.05) {
+        float p0 = fract(groundTime * 0.45), p1 = fract(groundTime * 0.45 + 0.5);
+        vec2 travel = heading * mix(0.35, 1.1, steep), along = heading * 0.055;
+        flow = mix(streaks(gp * 1.5 - travel * (p0 - 0.5), along, streamLod),
+                   streaks(gp * 1.5 - travel * (p1 - 0.5) + 0.5, along, streamLod), abs(p0 * 2.0 - 1.0));
+        }
+
+        // Profundidad, de 0 en la orilla a 1 en el centro: en lo somero se transparenta el fondo.
+        float deep = smoothstep(0.0, 0.85, -edge / halfWidth) * smoothstep(0.05, 0.6, halfWidth);
+        float graze = 1.0 - abs(normalize(vEyePosition.xyz - vPositionW).y);
+        vec3 stream = mix(vec3(0.24, 0.52, 0.47), vec3(0.05, 0.33, 0.39), deep);
+        stream = mix(stream, mix(vec3(0.42, 0.29, 0.15), vec3(0.62, 0.47, 0.28), flow), flood * 0.75);
+        stream = mix(stream, vec3(0.60, 0.76, 0.84), clamp(0.04 + 0.4 * graze * graze + (flow - 0.47) * 0.8 * close, 0.0, 0.6));
+        // Espuma: vetas blancas en los rápidos y un hilo donde el agua roza la orilla.
+        float lace = smoothstep(0.60 - 0.12 * steep, 0.78 - 0.10 * steep, flow + (fine.b - 0.5) * 0.12);
+        float foam = lace * steep * 0.85 + smoothstep(0.52, 0.64, flow) * smoothstep(-0.22, -0.02, edge) * 0.35 * (0.3 + steep);
+        stream = mix(stream, vec3(0.90, 0.96, 0.97), clamp(foam, 0.0, 0.9) * close);
+        // De lejos no se distingue el fondo: el río se lee como una línea de agua.
+        float clear = mix(0.95, mix(0.42, 0.93, deep), close);
+        baseColor.rgb = mix(baseColor.rgb, stream, river * max(clear, foam * close));
+        normalW = normalize(mix(normalW, vec3((flow - 0.5) * 0.7, 1.0, (flow - 0.5) * 0.5), river * 0.7));
+        }
 
         // Crecida: el agua sale del cauce hasta el límite de la inundación anual.
         // Lo que está apagado no se calcula: son lecturas de textura en cada píxel.
-        float flooded = 0.0, height = 0.0, edge = 0.0;
+        float flooded = 0.0, height = 0.0, blur = 0.0;
         if (flood + risk > 0.001) {
         height = texture2D(floodMap, (cell + 0.5) / ${n}).r * ${FLOOD_SAFE.toFixed(1)};
-        edge = clamp(fwidth(height), 0.02, 0.4) * 0.7;
+        blur = clamp(fwidth(height), 0.02, 0.4) * 0.7;
         }
         if (flood > 0.001) {
         float level = flood * ${FLOOD_YEARLY.toFixed(1)} * 1.02 - 0.45 * (1.0 - flood);
         float ragged = height + (fine.b - 0.5) * 0.3 * close;
-        flooded = (1.0 - smoothstep(level - edge, level + edge, ragged)) * shore;
+        flooded = (1.0 - smoothstep(level - blur, level + blur, ragged)) * shore;
         // Agua turbia y casi quieta: refleja más cielo cuanto más rasante se mira.
         float grazing = 1.0 - abs(normalize(vEyePosition.xyz - vPositionW).y);
         float ripple = texture2D(detailNoise, gp * 0.35 + vec2(groundTime * 0.03, groundTime * 0.02)).b - 0.5;
@@ -177,12 +208,12 @@ ${shoreGlsl(this.size)}`,
         float edge0 = film * smoothstep(climb - 0.3, climb - 0.05, rise + 0.2 * foamLace);
         baseColor.rgb = mix(baseColor.rgb, baseColor.rgb * vec3(0.8, 0.97, 1.0) + vec3(0.0, 0.05, 0.06), film * 0.8);
         baseColor.rgb = mix(baseColor.rgb, vec3(0.97, 0.98, 0.96), clamp(edge0 * 0.9 + film * smoothstep(0.55, 0.8, foamLace) * 0.5 * (1.0 - wave), 0.0, 1.0) * close);
-        riverShine = river * (1.0 - flooded) * smoothstep(0.55, 0.75, flow) * close;
+        riverShine = river * (1.0 - flooded) * smoothstep(0.52, 0.66, flow) * close;
 
         // Capa de riesgo: anual en liso, excepcional a rayas, para no depender solo del color.
         if (risk > 0.001) {
-        float yearly = 1.0 - smoothstep(${FLOOD_YEARLY.toFixed(1)} - edge, ${FLOOD_YEARLY.toFixed(1)} + edge, height);
-        float rare = 1.0 - smoothstep(${FLOOD_RARE.toFixed(1)} - edge, ${FLOOD_RARE.toFixed(1)} + edge, height);
+        float yearly = 1.0 - smoothstep(${FLOOD_YEARLY.toFixed(1)} - blur, ${FLOOD_YEARLY.toFixed(1)} + blur, height);
+        float rare = 1.0 - smoothstep(${FLOOD_RARE.toFixed(1)} - blur, ${FLOOD_RARE.toFixed(1)} + blur, height);
         float stripes = smoothstep(0.35, 0.5, abs(fract((cell.x + cell.y) * 0.45) - 0.5) * 2.0);
         vec3 warning = mix(vec3(0.95, 0.74, 0.22), vec3(0.86, 0.27, 0.16), yearly);
         baseColor.rgb = mix(baseColor.rgb, warning, risk * shore * (1.0 - channel) * max(yearly * 0.72, rare * (0.2 + 0.5 * stripes)));
@@ -207,7 +238,7 @@ ${shoreGlsl(this.size)}`,
   }
 }
 
-const SAMPLERS = ['riverField', 'riverRegime', 'floodMap', 'landingMap', 'detailNoise', 'shoreMap', 'foamMap'] as const;
+const SAMPLERS = ['riverField', 'riverCurrent', 'floodMap', 'landingMap', 'detailNoise', 'shoreMap', 'foamMap'] as const;
 
 export function createGroundMaterial(island: Island, season: SeasonState, shore: ShoreMaps, scene: Scene): StandardMaterial {
   const material = new StandardMaterial('ground', scene);
@@ -224,7 +255,7 @@ export function createGroundMaterial(island: Island, season: SeasonState, shore:
   };
   new GroundPlugin(material, n, season, {
     riverField: map(island.riverField, side),
-    riverRegime: map(island.riverRegime, side),
+    riverCurrent: rgba(island.riverCurrent, n * RIVER_CURRENT_SCALE, scene),
     floodMap: map(Uint8Array.from(island.flood, (v) => (v / FLOOD_SAFE) * 255), n),
     landingMap: landingTexture(island, scene),
     detailNoise: detailTexture(scene),
@@ -279,7 +310,11 @@ function landingTexture({ landing, size: n }: Island, scene: Scene): RawTexture 
     data[i * 4 + 2] = kind === Landing.Rough ? 255 : 0;
     data[i * 4 + 3] = 255;
   });
-  const texture = RawTexture.CreateRGBATexture(data, n, n, scene, false, false, Texture.BILINEAR_SAMPLINGMODE);
+  return rgba(data, n, scene);
+}
+
+function rgba(data: Uint8Array, size: number, scene: Scene): RawTexture {
+  const texture = RawTexture.CreateRGBATexture(data, size, size, scene, false, false, Texture.BILINEAR_SAMPLINGMODE);
   texture.wrapU = texture.wrapV = Texture.CLAMP_ADDRESSMODE;
   return texture;
 }

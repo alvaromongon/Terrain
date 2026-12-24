@@ -22,6 +22,8 @@ export const LEVELS: readonly Level[] = [
   { density: 4, range: 7 },
 ];
 const BASE_LEVELS = 2;
+/** Cuánto se hunde el cauce de los ríos en el relieve cercano. */
+const CHANNEL_DEPTH = 0.13;
 /** Margen para no alternar entre dos niveles al moverse justo en el límite. */
 const HYSTERESIS = 1.15;
 
@@ -83,11 +85,15 @@ export class DetailedGround {
 
     const slope = Math.min(1, (Math.abs(b - a) + Math.abs(c - a)) * 1.6);
     const shore = Math.min(1, flat / 0.8);
-    const bank = Math.min(1, Math.max(0, riverDistance(this.island.riverField, this.n, x, y)) / 1.2);
+    const river = riverDistance(this.island.riverField, this.n, x, y);
+    const bank = Math.min(1, Math.max(0, river) / 1.2);
+    // El cauce va hundido, con su talud: así el agua no parece pintada sobre la hierba.
+    const dip = Math.min(1, Math.max(0, (0.45 - river) / 0.75));
+    const channel = CHANNEL_DEPTH * dip * dip * (3 - 2 * dip) * shore;
     const rough =
       0.6 * this.noise(x * 0.9, y * 0.9) + 0.35 * this.noise(x * 2.1 + 9, y * 2.1) + 0.2 * this.noise(x * 4.7, y * 4.7 + 5);
     // El suavizado puede pasarse de largo junto a la costa: la tierra debe seguir siendo tierra.
-    return Math.max(smooth + rough * (0.05 + 0.2 * slope) * shore * bank, flat * 0.5);
+    return Math.max(smooth + rough * (0.05 + 0.2 * slope) * shore * bank - channel, flat * 0.5);
   }
 }
 

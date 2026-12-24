@@ -1,4 +1,4 @@
-import { hash2 } from './random';
+import { createNoise, hash2 } from './random';
 
 const DX = [1, -1, 0, 0, 1, 1, -1, -1];
 const DY = [0, 0, 1, -1, 1, -1, 1, -1];
@@ -167,6 +167,8 @@ export interface River {
   cells: Int32Array;
   /** Por punto: 1 si lleva agua todo el año, 0 si es un torrente que se seca. */
   permanent: Float32Array;
+  /** Ancho del cauce por punto, en celdas. */
+  width: Float32Array;
 }
 
 /** Extrae los ríos como polilíneas suavizadas: las celdas de tierra con más caudal. */
@@ -213,7 +215,7 @@ export function traceRivers(flow: Float32Array, net: Drainage, n: number, share:
       points[k * 3 + 1] = ys[k];
       points[k * 3 + 2] = Math.sqrt(flow[own] / max);
     });
-    rivers.push({ points, cells: Int32Array.from(cells), permanent: new Float32Array(cells.length) });
+    rivers.push({ points, cells: Int32Array.from(cells), permanent: new Float32Array(cells.length), width: Float32Array.from(cells, (_, k) => riverWidth(points[k * 3 + 2])) });
   }
   return rivers;
 }
@@ -226,10 +228,90 @@ export const RIVER_FIELD_REACH = 2;
 /** Ancho del cauce en celdas para un caudal relativo. */
 export const riverWidth = (flow: number) => 0.45 + 1.9 * flow;
 
+/** Lo más que se aparta un meandro del fondo del valle, en celdas. */
+const MEANDER = 3.6;
+
+/**
+ * Da forma a los cauces: meandros donde el valle es llano, anchos que varían, nacimientos finos y
+ * afluentes que entran a favor de la corriente. `cells` sigue por el fondo del valle, que es de donde
+ * sale el caudal; el agua está donde dicen `points` y `width`.
+ */
+export function shapeRivers(rivers: River[], height: Float32Array, n: number, seed: number): void {
+  const noise = createNoise(seed + 53);
+  const at = (x: number, y: number) => {
+    const i = Math.min(n - 2, Math.max(0, Math.floor(x)));
+    const j = Math.min(n - 2, Math.max(0, Math.floor(y)));
+    const [u, v, k] = [x - i, y - j, j * n + i];
+    return (height[k] * (1 - u) + height[k + 1] * u) * (1 - v) + (height[k + n] * (1 - u) + height[k + n + 1] * u) * v;
+  };
+  const owner = new Map<number, { river: River; k: number }>();
+  rivers.forEach((river, id) => {
+    const { points, cells, width } = river;
+    const last = cells.length - 1;
+    const original = points.slice();
+    const mouth = owner.get(cells[last]);
+    const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+    let phase = 0;
+    let previous = 0;
+    for (let k = 1; k < last; k++) {
+      const [x, y, flow] = [original[k * 3], original[k * 3 + 1], original[k * 3 + 2]];
+      const [a, b] = [Math.max(0, k - 2) * 3, Math.min(last, k + 2) * 3];
+      const [dx, dy] = [original[b] - original[a], original[b + 1] - original[a + 1]];
+      const l = Math.sqrt(dx * dx + dy * dy) || 1;
+      const [px, py] = [-dy / l, dx / l];
+      // Los ríos anchos hacen curvas más largas.
+      phase += 1 / (3.5 + 4.5 * flow);
+      const bend = noise(phase, id * 7.31 + 0.5) * 1.7;
+      const taper = ease(k / 8) * ease((last - k) / 8);
+      let offset = Math.min(1, Math.max(-1, bend)) * MEANDER * (0.35 + 0.65 * flow) * taper;
+      // El agua no sube por la ladera: la curva se recoge hasta caber en la vega, que ella misma ha excavado.
+      const floor = at(x, y) + 0.003 + 0.011 * flow;
+      for (let tries = 0; tries < 6 && at(x + px * offset, y + py * offset) > floor; tries++) offset *= 0.7;
+      // Sin cambios bruscos de un punto al siguiente.
+      offset = Math.min(previous + 0.45, Math.max(previous - 0.45, offset));
+      previous = offset;
+      points[k * 3] = x + px * offset;
+      points[k * 3 + 1] = y + py * offset;
+    }
+    if (mouth) {
+      // Entra un poco más abajo de la confluencia, que es hacia donde empuja la corriente.
+      const to = Math.min(mouth.river.cells.length - 1, mouth.k + 2) * 3;
+      const [dx, dy] = [mouth.river.points[to] - points[last * 3], mouth.river.points[to + 1] - points[last * 3 + 1]];
+      const span = Math.min(7, last);
+      for (let k = last - span; k <= last; k++) {
+        const t = ease((k - last + span) / span);
+        points[k * 3] += dx * t;
+        points[k * 3 + 1] += dy * t;
+      }
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (let axis = 0; axis < 2; axis++) {
+        let before = points[axis];
+        for (let k = 1; k < last; k++) {
+          const here = points[k * 3 + axis];
+          points[k * 3 + axis] = (before + 2 * here + points[k * 3 + 3 + axis]) / 4;
+          before = here;
+        }
+      }
+    }
+    for (let k = 0; k <= last; k++) {
+      const flow = points[k * 3 + 2];
+      const vary = 1 + 0.45 * noise(k / (3 + 5 * flow), id * 3.17 + 40.5);
+      const source = 0.3 + 0.7 * ease(k / 16);
+      const estuary = mouth ? 1 : 1 + 0.7 * ease((k - last + 7) / 7);
+      width[k] = Math.min(4, riverWidth(flow) * vary * source * estuary);
+      if (k < last) owner.set(cells[k], { river, k });
+    }
+  });
+}
+
+/** Puntos por celda de `RiverField.current`: varía despacio y le basta la mitad de detalle. */
+export const RIVER_CURRENT_SCALE = 2;
+
 export interface RiverField {
   distance: Uint8Array<ArrayBuffer>;
-  /** Régimen del río más cercano: 255 permanente, 0 torrente. */
-  regime: Uint8Array<ArrayBuffer>;
+  /** Del río más cercano, 4 bytes por punto: régimen (255 permanente), corriente x e y (128 = 0) y semiancho (255 = 2 celdas). */
+  current: Uint8Array<ArrayBuffer>;
 }
 
 /**
@@ -237,38 +319,59 @@ export interface RiverField {
  * Interpolada, da un borde nítido a cualquier zoom, cosa que un río pintado no consigue.
  */
 export function buildRiverField(rivers: River[], n: number): RiverField {
-  const m = n * RIVER_FIELD_SCALE;
-  const field = new Uint8Array(m * m).fill(255);
-  const regime = new Uint8Array(m * m);
-  for (const { points, permanent } of rivers) {
-    for (let k = 3; k < points.length; k += 3) {
-      const [ax, ay, aw] = [points[k - 3], points[k - 2], riverWidth(points[k - 1]) / 2];
-      const [bx, by, bw] = [points[k], points[k + 1], riverWidth(points[k + 2]) / 2];
-      const reach = RIVER_FIELD_REACH + Math.max(aw, bw);
-      const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach) * RIVER_FIELD_SCALE));
-      const x1 = Math.min(m - 1, Math.ceil((Math.max(ax, bx) + reach) * RIVER_FIELD_SCALE));
-      const y0 = Math.max(0, Math.floor((Math.min(ay, by) - reach) * RIVER_FIELD_SCALE));
-      const y1 = Math.min(m - 1, Math.ceil((Math.max(ay, by) + reach) * RIVER_FIELD_SCALE));
-      const [dx, dy] = [bx - ax, by - ay];
-      const length2 = dx * dx + dy * dy || 1;
-      for (let y = y0; y <= y1; y++) {
-        for (let x = x0; x <= x1; x++) {
-          const px = x / RIVER_FIELD_SCALE - ax;
-          const py = y / RIVER_FIELD_SCALE - ay;
-          const t = Math.min(1, Math.max(0, (px * dx + py * dy) / length2));
-          const ex = px - t * dx;
-          const ey = py - t * dy;
-          const d = Math.sqrt(ex * ex + ey * ey) - (aw + (bw - aw) * t);
-          const v = Math.min(255, Math.max(0, Math.round(128 + (d / RIVER_FIELD_REACH) * 127)));
-          if (v < field[y * m + x]) {
-            field[y * m + x] = v;
-            regime[y * m + x] = 255 * (permanent[k / 3 - 1] * (1 - t) + permanent[k / 3] * t);
-          }
-        }
+  const distance = new Uint8Array(n * n * RIVER_FIELD_SCALE * RIVER_FIELD_SCALE).fill(255);
+  const nearest = new Uint8Array(n * n * RIVER_CURRENT_SCALE * RIVER_CURRENT_SCALE).fill(255);
+  const current = new Uint8Array(nearest.length * 4);
+  const encode = (d: number) => Math.min(255, Math.max(0, Math.round(128 + (d / RIVER_FIELD_REACH) * 127)));
+  for (const river of rivers) {
+    paintRiver(river, n, RIVER_FIELD_SCALE, (at, d) => {
+      const v = encode(d);
+      if (v < distance[at]) distance[at] = v;
+    });
+    const { points, permanent, width } = river;
+    const last = width.length - 1;
+    // Tangente suave: la de los puntos vecinos, no la del tramo.
+    const along = (k: number, axis: number) => points[Math.min(last, k + 1) * 3 + axis] - points[Math.max(0, k - 1) * 3 + axis];
+    paintRiver(river, n, RIVER_CURRENT_SCALE, (at, d, k, t) => {
+      const v = encode(d);
+      if (v >= nearest[at]) return;
+      nearest[at] = v;
+      const dx = along(k - 1, 0) * (1 - t) + along(k, 0) * t;
+      const dy = along(k - 1, 1) * (1 - t) + along(k, 1) * t;
+      const l = Math.sqrt(dx * dx + dy * dy) || 1;
+      current[at * 4] = 255 * (permanent[k - 1] * (1 - t) + permanent[k] * t);
+      current[at * 4 + 1] = Math.round(128 + (127 * dx) / l);
+      current[at * 4 + 2] = Math.round(128 + (127 * dy) / l);
+      current[at * 4 + 3] = Math.min(255, ((width[k - 1] * (1 - t) + width[k] * t) / 4) * 255);
+    });
+  }
+  return { distance, current };
+}
+
+/** Recorre los puntos cercanos a cada tramo `k - 1 → k`: índice, distancia a la orilla y avance `t` por el tramo. */
+function paintRiver({ points, width }: River, n: number, scale: number, visit: (at: number, d: number, k: number, t: number) => void): void {
+  const m = n * scale;
+  for (let k = 1; k < width.length; k++) {
+    const [ax, ay, aw] = [points[k * 3 - 3], points[k * 3 - 2], width[k - 1] / 2];
+    const [bx, by, bw] = [points[k * 3], points[k * 3 + 1], width[k] / 2];
+    const reach = RIVER_FIELD_REACH + Math.max(aw, bw);
+    const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach) * scale));
+    const x1 = Math.min(m - 1, Math.ceil((Math.max(ax, bx) + reach) * scale));
+    const y0 = Math.max(0, Math.floor((Math.min(ay, by) - reach) * scale));
+    const y1 = Math.min(m - 1, Math.ceil((Math.max(ay, by) + reach) * scale));
+    const [dx, dy] = [bx - ax, by - ay];
+    const length2 = dx * dx + dy * dy || 1;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const px = x / scale - ax;
+        const py = y / scale - ay;
+        const t = Math.min(1, Math.max(0, (px * dx + py * dy) / length2));
+        const ex = px - t * dx;
+        const ey = py - t * dy;
+        visit(y * m + x, Math.sqrt(ex * ex + ey * ey) - (aw + (bw - aw) * t), k, t);
       }
     }
   }
-  return { distance: field, regime };
 }
 
 /** Distancia a la orilla en celdas, negativa dentro del río. */
