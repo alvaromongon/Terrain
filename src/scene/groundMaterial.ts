@@ -13,6 +13,7 @@ import { RIVER_FIELD_REACH, RIVER_FIELD_SCALE } from '../gen/hydrology';
 import type { Island } from '../gen/island';
 import { hash2 } from '../gen/random';
 import { Landing } from '../gen/sea';
+import { shoreGlsl, surfTime, type ShoreMaps } from './shore';
 import { seaLevel, WORLD } from './space';
 
 /** Estado visual de la estación, de 0 a 1; la vista lo anima entre valores. */
@@ -57,8 +58,8 @@ class GroundPlugin extends MaterialPluginBase {
   }
   override bindForSubMesh(uniforms: UniformBuffer): void {
     const { dry, flood, risk, tide, landing } = this.season;
-    uniforms.updateFloat4('groundState', (performance.now() / 1000) % 3600, dry, flood, risk);
-    uniforms.updateFloat4('coastState', seaLevel(tide), landing, 0, 0);
+    uniforms.updateFloat4('groundState', surfTime(), dry, flood, risk);
+    uniforms.updateFloat4('coastState', seaLevel(tide), landing, 1 - tide, 0);
     for (const name of SAMPLERS) uniforms.setTexture(name, this.textures[name]);
   }
 
@@ -69,7 +70,8 @@ class GroundPlugin extends MaterialPluginBase {
     return {
       CUSTOM_FRAGMENT_DEFINITIONS: `
 ${SAMPLERS.map((s) => `uniform sampler2D ${s};`).join('\n')}
-        float riverShine = 0.0;`,
+        float riverShine = 0.0;
+${shoreGlsl(this.size)}`,
       CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `
         float groundTime = groundState.x, dry = groundState.y, flood = groundState.z, risk = groundState.w;
         vec2 gp = vPositionW.xz;
@@ -90,13 +92,21 @@ ${SAMPLERS.map((s) => `uniform sampler2D ${s};`).join('\n')}
         baseColor.rgb = mix(baseColor.rgb, straw, pasture * dry * 0.8);
         baseColor.rgb = mix(baseColor.rgb, lush, pasture * (1.0 - dry) * (0.55 - 0.4 * sandy));
 
+        // Playa: arena clara junto a la orilla, con el borde irregular y sin tapar roca, lava ni manglar.
+        float shoreAbove = vPositionW.y - coastState.x;
+        vec3 shoreInfo = shoreAt(texture2D(shoreMap, shoreUv(gp)), coastState.z);
+        float highShore = shoreAt(texture2D(shoreMap, shoreUv(gp)), 0.0).x;
+        float beach = smoothstep(-1.5, -0.7, highShore + (broad.b - 0.5) * 1.3) * smoothstep(0.8, 0.93, slopeNormal.y)
+                    * smoothstep(0.98, 1.08, baseColor.r / max(baseColor.g, 0.01)) * smoothstep(0.25, 0.4, baseColor.r);
+        baseColor.rgb = mix(baseColor.rgb, vec3(0.95, 0.86, 0.68), beach * 0.85 * (1.0 - smoothstep(1.5, 5.0, highShore) * 0.6));
+
         float rocky = smoothstep(0.86, 0.68, slopeNormal.y);
         // En las paredes la proyección desde arriba se estira: se usan las dos laterales.
         vec2 facing = abs(slopeNormal.xz) + 0.001;
         vec4 wall = mix(texture2D(detailNoise, vec2(gp.x, vPositionW.y) * 0.5),
                         texture2D(detailNoise, vec2(gp.y, vPositionW.y) * 0.5), facing.x / (facing.x + facing.y));
         float grain = mix(fine.b, wall.b, rocky) - 0.5;
-        baseColor.rgb *= 1.0 + grain * (0.7 + 0.25 * rocky) * close + (broad.b - 0.5) * 0.35;
+        baseColor.rgb *= 1.0 + (grain * (0.7 + 0.25 * rocky) * close + (broad.b - 0.5) * 0.35) * (1.0 - (0.65 + 0.15 * smoothstep(0.0, 0.8, highShore)) * beach);
         normalW = normalize(normalW + vec3(fine.r - 0.5, 0.0, fine.g - 0.5) * 0.7 * (1.0 - rocky * 0.7) * close);
 
         vec2 cell = vec2(gp.x / ${world} + 0.5, 0.5 - gp.y / ${world}) * (${n} - 1.0);
@@ -151,8 +161,21 @@ ${SAMPLERS.map((s) => `uniform sampler2D ${s};`).join('\n')}
         normalW = normalize(mix(normalW, vec3(ripple * 0.12, 1.0, ripple * 0.08), flooded * 0.9));
         }
         // Lo que descubre la marea queda mojado: más oscuro cerca del agua.
-        float wet = (1.0 - smoothstep(0.02, 0.3 + 0.1 * fine.b, above)) * (1.0 - smoothstep(0.0, 0.12, vPositionW.y));
-        baseColor.rgb *= 1.0 - 0.3 * wet * shore * (1.0 - river);
+        float wet = (1.0 - smoothstep(0.02, 0.3 + 0.1 * fine.b, above)) * (1.0 - smoothstep(0.0, 0.12, vPositionW.y)) * coastState.z;
+        // Cada ola sube por la arena deprisa, se retira despacio y deja el borde de espuma.
+        float wave = fract(surfPhase(gp, groundTime));
+        float climb = smoothstep(0.0, 0.22, wave) * (1.0 - smoothstep(0.3, 1.0, wave));
+        float highest = mix(0.022, 0.05, shoreInfo.z) * (0.75 + 0.5 * broad.b);
+        // Hasta dónde ha subido un punto, de 0 a 1: por altura y, en playas muy llanas, por distancia.
+        float rise = max(above / highest, -shoreInfo.x / (mix(0.45, 0.95, shoreInfo.z) * (0.7 + 0.6 * broad.b)));
+        float open = shore * (1.0 - river) * smoothstep(0.8, 0.93, slopeNormal.y);
+        float damp = 1.0 - smoothstep(0.75, 1.3, rise);
+        baseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.66, 0.56), max(wet * 0.85, damp) * open);
+        float film = (1.0 - smoothstep(climb * 0.95, climb + 0.02, rise)) * open * smoothstep(0.0, 0.05, climb);
+        float foamLace = texture2D(foamMap, gp * 0.42 + 0.3).r;
+        float edge0 = film * smoothstep(climb - 0.3, climb - 0.05, rise + 0.2 * foamLace);
+        baseColor.rgb = mix(baseColor.rgb, baseColor.rgb * vec3(0.8, 0.97, 1.0) + vec3(0.0, 0.05, 0.06), film * 0.8);
+        baseColor.rgb = mix(baseColor.rgb, vec3(0.97, 0.98, 0.96), clamp(edge0 * 0.9 + film * smoothstep(0.55, 0.8, foamLace) * 0.5 * (1.0 - wave), 0.0, 1.0) * close);
         riverShine = river * (1.0 - flooded) * smoothstep(0.55, 0.75, flow) * close;
 
         // Capa de riesgo: anual en liso, excepcional a rayas, para no depender solo del color.
@@ -183,9 +206,9 @@ ${SAMPLERS.map((s) => `uniform sampler2D ${s};`).join('\n')}
   }
 }
 
-const SAMPLERS = ['riverField', 'riverRegime', 'floodMap', 'landingMap', 'detailNoise'] as const;
+const SAMPLERS = ['riverField', 'riverRegime', 'floodMap', 'landingMap', 'detailNoise', 'shoreMap', 'foamMap'] as const;
 
-export function createGroundMaterial(island: Island, season: SeasonState, scene: Scene): StandardMaterial {
+export function createGroundMaterial(island: Island, season: SeasonState, shore: ShoreMaps, scene: Scene): StandardMaterial {
   const material = new StandardMaterial('ground', scene);
   material.specularColor = Color3.Black();
   const n = island.size;
@@ -204,6 +227,7 @@ export function createGroundMaterial(island: Island, season: SeasonState, scene:
     floodMap: map(Uint8Array.from(island.flood, (v) => (v / FLOOD_SAFE) * 255), n),
     landingMap: landingTexture(island, scene),
     detailNoise: detailTexture(scene),
+    ...shore,
   });
   return material;
 }

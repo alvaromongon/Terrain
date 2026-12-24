@@ -15,6 +15,7 @@ import { AdaptiveResolution } from './quality';
 import { Labels } from './labels';
 import { Terrain, type ChunkRequester } from './terrain';
 import { Vegetation } from './vegetation';
+import { createShoreMaps } from './shore';
 import { createSmoke } from './smoke';
 import { createSky, createWater } from './water';
 
@@ -83,9 +84,10 @@ export class IslandView {
     this.smoke?.dispose(false, true);
     this.island = island;
     this.camera.reset();
-    this.terrain = new Terrain(island, chunks, this.season, this.scene, request);
+    const shore = createShoreMaps(island, this.scene);
+    this.terrain = new Terrain(island, chunks, this.season, shore, this.scene, request);
     this.vegetation = new Vegetation(island, this.scene);
-    this.water = createWater(island, this.season, this.scene, this.sun);
+    this.water = createWater(island, this.season, shore, this.scene, this.sun);
     this.smoke = createSmoke(island, this.scene);
     this.labels.show(island);
   }
