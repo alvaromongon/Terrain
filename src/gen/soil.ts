@@ -39,6 +39,8 @@ export function soilFertility({ height, rain, bands, biome, flood, volcanoes }: 
 
 export type SoilLevel = 'none' | 'poor' | 'fair' | 'good' | 'rich';
 
-export function soilLevel(fertility: number): SoilLevel {
-  return fertility < 0.08 ? 'none' : fertility < 0.28 ? 'poor' : fertility < 0.48 ? 'fair' : fertility < 0.68 ? 'good' : 'rich';
-}
+/** Fertilidad a partir de la que empieza cada nivel, del segundo en adelante. */
+export const SOIL_STEPS = [0.08, 0.28, 0.48, 0.68] as const;
+const LEVELS: readonly SoilLevel[] = ['none', 'poor', 'fair', 'good', 'rich'];
+
+export const soilLevel = (fertility: number): SoilLevel => LEVELS[SOIL_STEPS.filter((step) => fertility >= step).length];

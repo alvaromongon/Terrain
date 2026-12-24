@@ -21,7 +21,7 @@ import { createSmoke } from './smoke';
 import { createSky, createWater } from './water';
 
 /** Segundos que tarda cada cambio. */
-const TRANSITION: SeasonState = { dry: 1.6, flood: 1.6, risk: 0.25, tide: 3, landing: 0.25 };
+const TRANSITION: SeasonState = { dry: 1.6, flood: 1.6, risk: 0.25, tide: 3, landing: 0.25, soil: 0.4 };
 
 export class IslandView {
   readonly engine: Engine;
@@ -36,8 +36,8 @@ export class IslandView {
   private smoke: Mesh | null = null;
   private clouds: Mesh | null = null;
   /** Lo que se ve ahora y a dónde se dirige: las estaciones cambian poco a poco. */
-  private readonly season: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0 };
-  private readonly goal: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0 };
+  private readonly season: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0, soil: 0 };
+  private readonly goal: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0, soil: 0 };
   private readonly lights: { sun: DirectionalLight; sky: HemisphericLight };
   private readonly labels: Labels;
   private readonly quality: AdaptiveResolution;
@@ -93,7 +93,7 @@ export class IslandView {
     this.camera.reset();
     const shore = createShoreMaps(island, this.scene);
     this.terrain = new Terrain(island, chunks, this.season, shore, this.scene, request);
-    this.vegetation = new Vegetation(island, this.scene);
+    this.vegetation = new Vegetation(island, this.season, this.scene);
     this.water = createWater(island, this.season, shore, this.scene, this.sun);
     this.smoke = createSmoke(island, this.scene);
     this.clouds = createClouds(island, this.season, this.scene);
@@ -109,7 +109,7 @@ export class IslandView {
     this.goal.tide = high ? 1 : 0;
   }
 
-  setLayer(layer: 'risk' | 'landing', on: boolean): void {
+  setLayer(layer: 'risk' | 'landing' | 'soil', on: boolean): void {
     this.goal[layer] = on ? 1 : 0;
   }
 

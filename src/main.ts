@@ -77,7 +77,7 @@ for (const input of document.querySelectorAll<HTMLInputElement>('[name=season]')
 for (const input of document.querySelectorAll<HTMLInputElement>('[name=tide]')) {
   input.addEventListener('change', () => view?.setTide(input.value === 'high'));
 }
-const LAYERS = ['landing', 'risk'] as const;
+const LAYERS = ['soil', 'landing', 'risk'] as const;
 const showLayers = () => {
   for (const id of LAYERS) {
     const box = $<HTMLInputElement>(id);

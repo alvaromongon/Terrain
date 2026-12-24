@@ -14,6 +14,7 @@ import { Tree, TREE_STRIDE, type Island } from '../gen/island';
 import { createRng, type Rng } from '../gen/random';
 import { CHUNK, chunkVisible, DetailedGround } from './chunks';
 import { createFoliageMaterial, FAR, FAR_COLOR, FAR_NORMAL, Part } from './foliageMaterial';
+import type { SeasonState } from './groundMaterial';
 import { elevation, toWorldX, toWorldZ, WORLD } from './space';
 
 type Rgb = [number, number, number];
@@ -84,9 +85,9 @@ export class Vegetation {
   private readonly loaded = new Map<Mesh, string>();
   private dryness = 0;
 
-  constructor(private readonly island: Island, scene: Scene) {
+  constructor(private readonly island: Island, season: SeasonState, scene: Scene) {
     this.ground = new DetailedGround(island);
-    this.material = createFoliageMaterial(scene);
+    this.material = createFoliageMaterial(season, scene);
     const round = crown(scene, 0.68, 0.95, [0.04, 0.95, 0.03], [0.27, 0.45, 0.19]);
     const pointed = cone(scene, 0.95, 1.5, 0.95, [0.22, 0.39, 0.26]);
     const flat = crown(scene, 0.62, 0.42, [0, 0.75, 0], [0.47, 0.51, 0.24]);

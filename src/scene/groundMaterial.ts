@@ -13,6 +13,7 @@ import { RIVER_CURRENT_SCALE, RIVER_FIELD_REACH, RIVER_FIELD_SCALE } from '../ge
 import type { Island } from '../gen/island';
 import { hash2 } from '../gen/random';
 import { Landing } from '../gen/sea';
+import { SOIL_STEPS } from '../gen/soil';
 import { shoreGlsl, surfTime, type ShoreMaps } from './shore';
 import { seaLevel, WORLD } from './space';
 
@@ -25,6 +26,8 @@ export interface SeasonState {
   tide: number;
   /** Capa de desembarcos. */
   landing: number;
+  /** Capa de calidad del suelo. */
+  soil: number;
 }
 
 /** Añade al suelo grano cercano y ríos con corriente, y lo que cambia con las estaciones. */
@@ -57,9 +60,9 @@ class GroundPlugin extends MaterialPluginBase {
     };
   }
   override bindForSubMesh(uniforms: UniformBuffer): void {
-    const { dry, flood, risk, tide, landing } = this.season;
+    const { dry, flood, risk, tide, landing, soil } = this.season;
     uniforms.updateFloat4('groundState', surfTime(), dry, flood, risk);
-    uniforms.updateFloat4('coastState', seaLevel(tide), landing, 1 - tide, 0);
+    uniforms.updateFloat4('coastState', seaLevel(tide), landing, 1 - tide, soil);
     for (const name of SAMPLERS) uniforms.setTexture(name, this.textures[name]);
   }
 
@@ -213,6 +216,21 @@ ${shoreGlsl(this.size)}`,
         baseColor.rgb = mix(baseColor.rgb, vec3(0.97, 0.98, 0.96), clamp(edge0 * 0.9 + film * smoothstep(0.55, 0.8, foamLace) * 0.5 * (1.0 - wave), 0.0, 1.0) * close);
         riverShine = river * (1.0 - flooded) * smoothstep(0.52, 0.66, flow) * close;
 
+        // Capa de suelo: de claro a oscuro cuanto mejor es la tierra; la excelente, además, punteada.
+        if (coastState.w > 0.001) {
+        float worth = texture2D(landingMap, (cell + 0.5) / ${n}).a;
+        float soften = clamp(fwidth(worth), 0.004, 0.05);
+        vec3 land = vec3(0.50, 0.48, 0.47);
+        land = mix(land, vec3(0.95, 0.88, 0.70), smoothstep(-soften, soften, worth - ${SOIL_STEPS[0].toFixed(3)}));
+        land = mix(land, vec3(0.90, 0.70, 0.22), smoothstep(-soften, soften, worth - ${SOIL_STEPS[1].toFixed(3)}));
+        land = mix(land, vec3(0.46, 0.66, 0.18), smoothstep(-soften, soften, worth - ${SOIL_STEPS[2].toFixed(3)}));
+        vec2 stipple = abs(fract(cell * 0.4) - 0.5) * 2.0;
+        // De lejos los puntos no caben en un píxel: se funden en su color medio.
+        float seeds = mix(1.0 - smoothstep(0.35, 0.5, length(stipple)), 0.2, smoothstep(0.5, 1.2, px));
+        land = mix(land, mix(vec3(0.05, 0.36, 0.20), vec3(0.75, 0.95, 0.55), seeds), smoothstep(-soften, soften, worth - ${SOIL_STEPS[3].toFixed(3)}));
+        baseColor.rgb = mix(baseColor.rgb, land, coastState.w * 0.9 * shore * (1.0 - river) * (1.0 - flooded * 0.7));
+        }
+
         // Capa de riesgo: anual en liso, excepcional a rayas, para no depender solo del color.
         if (risk > 0.001) {
         float yearly = 1.0 - smoothstep(${FLOOD_YEARLY.toFixed(1)} - blur, ${FLOOD_YEARLY.toFixed(1)} + blur, height);
@@ -304,14 +322,14 @@ export function detailTexture(scene: Scene): RawTexture {
   return texture;
 }
 
-/** Un canal por tipo de desembarco, para poder interpolar los bordes. */
-function landingTexture({ landing, size: n }: Island, scene: Scene): RawTexture {
+/** Un canal por tipo de desembarco, para poder interpolar los bordes, y la calidad del suelo en el alfa. */
+function landingTexture({ landing, fertility, size: n }: Island, scene: Scene): RawTexture {
   const data = new Uint8Array(n * n * 4);
   landing.forEach((kind, i) => {
     data[i * 4] = kind === Landing.Always ? 255 : 0;
     data[i * 4 + 1] = kind === Landing.HighTide ? 255 : 0;
     data[i * 4 + 2] = kind === Landing.Rough ? 255 : 0;
-    data[i * 4 + 3] = 255;
+    data[i * 4 + 3] = fertility[i] * 255;
   });
   return rgba(data, n, scene);
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Biome } from '../src/gen/biomes';
 import { generateIsland } from '../src/gen/island';
 import { hashSeed } from '../src/gen/random';
+import { SOIL_STEPS, soilLevel } from '../src/gen/soil';
 import { oldLavaAt, volcanismOf } from '../src/gen/volcanoes';
 
 const SIZE = 256;
@@ -31,6 +32,10 @@ describe('tipos de isla', () => {
 });
 
 describe('suelo', () => {
+  it('cada nivel empieza en su umbral, el mismo que pinta la capa', () => {
+    expect([0, ...SOIL_STEPS, 1].map(soilLevel)).toEqual(['none', 'poor', 'fair', 'good', 'rich', 'rich']);
+  });
+
   it('la lava reciente, la playa y el mar no se cultivan', () => {
     for (const { biome, fertility } of [active, dormant, none]) {
       biome.forEach((b, i) => {

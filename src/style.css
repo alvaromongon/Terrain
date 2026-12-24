@@ -52,6 +52,11 @@ button:disabled { opacity: .55; cursor: default; }
 .legend { list-style: none; padding: 4px 6px; font-size: 14px; }
 .legend li { display: flex; align-items: center; gap: 8px; }
 .legend i { width: 18px; height: 12px; border-radius: 2px; background: #db4529; }
+.legend i.soil-rich { background: radial-gradient(#bff28c 30%, #0d5c33 36%) 0 0 / 6px 6px; }
+.legend i.soil-good { background: #75a82e; }
+.legend i.soil-fair { background: #e6b338; }
+.legend i.soil-poor { background: #f2e0b3; }
+.legend i.soil-none { background: #807a78; }
 .legend i.always { background: #29db6b; }
 .legend i.high { background: repeating-linear-gradient(135deg, #2980f2 0 3px, #f2f2f2 3px 6px); }
 .legend i.rough { background: radial-gradient(#731a0d 35%, #ed731f 40%) 0 0 / 6px 6px; }
