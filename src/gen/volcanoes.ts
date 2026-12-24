@@ -1,4 +1,4 @@
-import { createRng, type Noise2 } from './random';
+import { createRng, hash2, unitVector, type Noise2, type Rng } from './random';
 
 /** Posiciones y tamaños en fracción del lado del mapa. */
 export interface Volcano {
@@ -8,14 +8,39 @@ export interface Volcano {
   radius: number;
   /** Radio del borde del cráter. */
   crater: number;
-  /** El más joven aún está activo: cono entero. Los demás son calderas gastadas y abiertas. */
+  /** Solo puede estarlo el más joven: cono entero. Los demás son calderas gastadas y abiertas. */
   active: boolean;
   /** Hacia dónde se abre la caldera (vector unitario). */
   breach: [number, number];
+  flows: LavaFlow[];
 }
 
-/** Elige de uno a tres volcanes tierra adentro. `shapes` es > 0 en tierra y crece hacia el interior. */
+/** Lengua de lava que baja por la ladera desde el cráter. */
+export interface LavaFlow {
+  /** Hacia dónde baja (vector unitario). */
+  heading: [number, number];
+  length: number;
+  width: number;
+  /** Cuánto se curva, con signo. */
+  bend: number;
+  /** La reciente es roca estéril; la antigua, con los siglos, es suelo muy rico. */
+  recent: boolean;
+}
+
+export type Volcanism = 'active' | 'dormant' | 'none';
+const ACTIVE_SHARE = 0.35;
+const DORMANT_SHARE = 0.4;
+
+/** Qué clase de isla toca. Sale de la semilla, así que no hay nada que guardar. */
+export function volcanismOf(seed: number): Volcanism {
+  const roll = hash2(seed, 71);
+  return roll < ACTIVE_SHARE ? 'active' : roll < ACTIVE_SHARE + DORMANT_SHARE ? 'dormant' : 'none';
+}
+
+/** Elige de uno a tres volcanes tierra adentro, o ninguno. `shapes` es > 0 en tierra y crece hacia el interior. */
 export function placeVolcanoes(seed: number, shapes: Float32Array, n: number): Volcano[] {
+  const kind = volcanismOf(seed);
+  if (kind === 'none') return [];
   const rng = createRng(seed + 17);
   const wanted = 1 + Math.floor(rng() * 3);
   let deepest = 0;
@@ -29,14 +54,33 @@ export function placeVolcanoes(seed: number, shapes: Float32Array, n: number): V
     const inland = shapes[Math.floor(y * n) * n + Math.floor(x * n)];
     const need = volcanoes.length === 0 ? 0.7 - k * 0.0002 : 0.45;
     if (inland < deepest * need) continue;
-    const active = volcanoes.length === 0;
-    const radius = active ? 0.2 + 0.05 * rng() : 0.13 + 0.05 * rng();
+    const main = volcanoes.length === 0;
+    const active = main && kind === 'active';
+    const radius = main ? 0.2 + 0.05 * rng() : 0.13 + 0.05 * rng();
     if (volcanoes.some((v) => Math.sqrt((v.x - x) * (v.x - x) + (v.y - y) * (v.y - y)) < (v.radius + radius) * 0.75)) continue;
     const [bx, by] = [rng() - 0.5, rng() - 0.5];
     const l = Math.sqrt(bx * bx + by * by) || 1;
-    volcanoes.push({ x, y, radius, crater: active ? 0.013 + 0.005 * rng() : 0.022 + 0.012 * rng(), active, breach: [bx / l, by / l] });
+    volcanoes.push({ x, y, radius, crater: active ? 0.013 + 0.005 * rng() : 0.022 + 0.012 * rng(), active, breach: [bx / l, by / l], flows: [] });
   }
+  volcanoes.forEach((v, k) => (v.flows = pourFlows(v, createRng(seed + 171 + k))));
   return volcanoes;
+}
+
+function pourFlows(v: Volcano, rng: Rng): LavaFlow[] {
+  const count = 4 + Math.floor(rng() * 3);
+  const flows: LavaFlow[] = [];
+  for (let k = 0; k < count; k++) {
+    // La primera de un volcán activo es siempre reciente, y sale por la brecha.
+    const recent = v.active && (k === 0 || rng() < 0.2);
+    flows.push({
+      heading: recent && k === 0 ? v.breach : unitVector(rng),
+      length: v.radius * (recent ? 0.45 + 0.25 * rng() : 0.6 + 0.45 * rng()),
+      width: v.radius * (recent ? 0.05 + 0.03 * rng() : 0.09 + 0.07 * rng()),
+      bend: rng() - 0.5,
+      recent,
+    });
+  }
+  return flows;
 }
 
 const away = (v: Volcano, x: number, y: number) => Math.sqrt((x - v.x) * (x - v.x) + (y - v.y) * (y - v.y));
@@ -93,11 +137,45 @@ export function carveCrater(v: Volcano, height: Float32Array, n: number, noise: 
   }
 }
 
-/** Cuánta lava y ceniza reciente hay en un punto: 1 en el cráter activo, 0 lejos. */
+/** Cuánta lava reciente hay en un punto: 1 en el cráter activo y en las coladas nuevas, 0 lejos. */
 export function ashAt([v]: Volcano[], x: number, y: number): number {
+  if (!v?.active) return 0;
   const [dx, dy] = [x - v.x, y - v.y];
   // Una colada baja más por un lado que por los demás.
   const along = dx * v.breach[0] + dy * v.breach[1];
   const stretched = Math.sqrt(dx * dx + dy * dy - 0.7 * Math.max(0, along) * Math.max(0, along));
-  return Math.max(0, 1 - stretched / (v.crater * 5));
+  let ash = Math.max(0, 1 - stretched / (v.crater * 5));
+  for (const flow of v.flows) if (flow.recent) ash = Math.max(ash, flowCover(v, flow, x, y));
+  return ash;
+}
+
+/** Cuánto cubre una colada un punto: 1 en su eje, 0.5 en el borde, 0 fuera. */
+function flowCover(v: Volcano, { heading: [hx, hy], length, width, bend }: LavaFlow, x: number, y: number): number {
+  const [dx, dy] = [x - v.x, y - v.y];
+  const t = (dx * hx + dy * hy) / length;
+  if (t <= 0 || t >= 1) return 0;
+  // Baja en curva, se ensancha hacia el pie y acaba en un frente redondeado.
+  const across = dx * hy - dy * hx - bend * length * t * (1 - t);
+  const half = width * (0.55 + 0.9 * t) * Math.sqrt(Math.min(1, (1 - t) * 7));
+  return Math.max(0, 1 - (0.5 * Math.abs(across)) / half);
+}
+
+/** Lava antigua ya convertida en suelo, de 0 a 1. */
+export function oldLavaAt(volcanoes: Volcano[], x: number, y: number): number {
+  let best = 0;
+  for (const v of volcanoes) {
+    for (const flow of v.flows) if (!flow.recent) best = Math.max(best, Math.min(1, 2 * flowCover(v, flow, x, y)));
+  }
+  return best;
+}
+
+/** Ceniza fina caída durante siglos, de 0 a 1. El alisio la lleva hacia el este. */
+export function fineAshAt(volcanoes: Volcano[], x: number, y: number): number {
+  let best = 0;
+  for (const v of volcanoes) {
+    const dx = x - v.x;
+    const d = Math.sqrt((dx > 0 ? 0.4 : 1.6) * dx * dx + (y - v.y) * (y - v.y));
+    best = Math.max(best, Math.max(0, 1 - d / (v.radius * 1.2)) * (v.active ? 1 : 0.7));
+  }
+  return best;
 }

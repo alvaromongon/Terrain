@@ -2,7 +2,8 @@ import { BIOMES, Biome, classify, type RainBands } from './biomes';
 import { accumulate, buildRiverField, computeDrainage, erode, RIVER_CURRENT_SCALE, riverDistance, shapeRivers, traceRivers, type River, type RiverField } from './hydrology';
 import { buildSeaFloor, findLandings } from './sea';
 import { floodRisk, markPermanent } from './seasons';
-import { ashAt, carveCrater, coneHeight, placeVolcanoes, shieldUplift, type Volcano } from './volcanoes';
+import { soilFertility } from './soil';
+import { ashAt, carveCrater, coneHeight, oldLavaAt, placeVolcanoes, shieldUplift, volcanismOf, type Volcanism, type Volcano } from './volcanoes';
 import { createNoise, createRng, fbm, hash2, unitVector } from './random';
 
 export interface Island {
@@ -11,7 +12,8 @@ export interface Island {
   size: number;
   /** Altura: <= 0 mar, (0, 1] tierra. */
   height: Float32Array;
-  /** Volcanes de los que nació la isla, del más joven al más viejo. */
+  volcanism: Volcanism;
+  /** Volcanes de los que nació la isla, del más joven al más viejo; ninguno si ya no se reconocen. */
   volcanoes: Volcano[];
   /** Lluvia relativa. */
   rain: Float32Array;
@@ -26,6 +28,8 @@ export interface Island {
   riverCurrent: Uint8Array<ArrayBuffer>;
   /** Riesgo de inundación por celda. Ver `floodRisk`. */
   flood: Float32Array;
+  /** Lo buena que es la tierra para cultivar, 0..1. Ver `soilFertility`. */
+  fertility: Float32Array;
   /** Coral, 0..1. */
   reef: Float32Array;
   /** Oleaje: 0 laguna, 1 mar abierto. */
@@ -53,6 +57,8 @@ export const SUN: readonly [number, number, number] = [-0.56, -0.5, 0.66];
 export const PEAK = 0.066;
 /** Cuánto relieve bajo queda tras aplanar: 1 deja el de la erosión, 0 lo aplasta contra la costa. */
 const LOWLAND = 0.48;
+/** Altura de la cumbre: sin un volcán que la levante, la erosión rebaja la isla. */
+const SUMMIT: Record<Volcanism, number> = { active: 1, dormant: 0.8, none: 0.58 };
 
 export function generateIsland(seed: number, size = 512): Island {
   const { height, volcanoes } = buildHeight(seed, size);
@@ -75,13 +81,14 @@ export function generateIsland(seed: number, size = 512): Island {
   markPermanent(rivers, rain, net);
   shapeRivers(rivers, height, size, seed);
   const flood = floodRisk(height, flow, rivers, net, size);
+  const fertility = soilFertility({ height, rain, bands, biome, flood, volcanoes }, size);
   const { reef, swell } = buildSeaFloor(seed, height, flow, rivers, size);
   const landing = findLandings({ height, size });
   const { distance: riverField, current: riverCurrent } = buildRiverField(rivers, size);
   const trees = plantTrees(seed, height, biome, { distance: riverField, current: riverCurrent }, size);
   const colorSize = size * 2;
   const color = paintGround(seed, height, rain, reef, volcanoes, bands, size, colorSize);
-  return { seed, size, height, volcanoes, rain, biome, flow, receiver: net.receiver, rivers, riverField, riverCurrent, flood, reef, swell, landing, trees, color, colorSize };
+  return { seed, size, height, volcanism: volcanismOf(seed), volcanoes, rain, biome, flow, receiver: net.receiver, rivers, riverField, riverCurrent, flood, fertility, reef, swell, landing, trees, color, colorSize };
 }
 
 function buildHeight(seed: number, size: number): { height: Float32Array; volcanoes: Volcano[] } {
@@ -125,12 +132,13 @@ function buildHeight(seed: number, size: number): { height: Float32Array; volcan
   erode(h, up, half, { iterations: 45, erodibility: 0.09, uplift: 0.02, diffusion: 0.12, salt: seed });
 
   // El volcán joven crece sobre un relieve ya gastado: su cono sigue entero.
+  const [youngest] = volcanoes;
   let top = 0;
   for (const v of h) if (v > top) top = v;
-  for (let y = 0; y < half; y++) {
+  for (let y = 0; youngest?.active && y < half; y++) {
     for (let x = 0; x < half; x++) {
       const i = y * half + x;
-      if (h[i] > 0) h[i] = Math.max(h[i], top * coneHeight(volcanoes[0], x / half, y / half));
+      if (h[i] > 0) h[i] = Math.max(h[i], top * coneHeight(youngest, x / half, y / half));
     }
   }
 
@@ -158,7 +166,7 @@ function buildHeight(seed: number, size: number): { height: Float32Array; volcan
   for (const volcano of volcanoes) carveCrater(volcano, height, size, noiseB);
   max = 0;
   for (const v of height) if (v > max) max = v;
-  for (let i = 0; i < height.length; i++) if (height[i] > 0) height[i] /= max;
+  for (let i = 0; i < height.length; i++) if (height[i] > 0) height[i] *= SUMMIT[volcanismOf(seed)] / max;
   return { height, volcanoes };
 }
 
@@ -313,6 +321,14 @@ function paintGround(
         r += (coral[0] - r) * cover;
         g += (coral[1] - g) * cover;
         bl += (coral[2] - bl) * cover;
+      }
+
+      if (h > 0 && b !== Biome.Lava && b !== Biome.Beach) {
+        // La lava antigua se nota en el suelo: más oscuro, y más verde donde llueve.
+        const old = oldLavaAt(volcanoes, jx / n, jy / n) * 0.55;
+        r += (r * 0.62 - r) * old;
+        g += (g * 0.82 - g) * old;
+        bl += (bl * 0.62 - bl) * old;
       }
 
       const gx = sample(height, n, x + 1, y) - sample(height, n, x - 1, y);

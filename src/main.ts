@@ -3,7 +3,9 @@ import type { Island } from './gen/island';
 import { hashSeed } from './gen/random';
 import { isCoast, Landing, navigable, seaZone, TIDE_RANGE, type SeaZone } from './gen/sea';
 import type { WorkerRequest, WorkerResponse } from './gen/worker';
-import { floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
+import { soilLevel, type SoilLevel } from './gen/soil';
+import { fineAshAt, oldLavaAt, type Volcanism } from './gen/volcanoes';
+import { FLOOD_YEARLY, floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
 import { islandName } from './names';
 import { IslandView } from './scene/view';
 
@@ -55,13 +57,17 @@ function load(text: string, replace = false): void {
   ask({ type: 'island', seed: hashSeed(text), size: SIZE });
 }
 
-function describe({ seed, height, rivers }: Island): void {
+const VOLCANISM_TEXT: Record<Volcanism, string> = {
+  active: 'volcán activo', dormant: 'volcán apagado', none: 'sin volcán',
+};
+
+function describe({ seed, height, rivers, volcanism }: Island): void {
   let land = 0;
   for (const h of height) if (h > 0) land++;
   const km2 = Math.round((land / height.length) * MAP_KM * MAP_KM);
   const name = islandName(seed);
   $('name').textContent = name;
-  $('facts').textContent = `${km2} km² · ${rivers.length} ríos, ${rivers.filter(isTorrent).length} se secan`;
+  $('facts').textContent = `${km2} km² · ${rivers.length} ríos, ${rivers.filter(isTorrent).length} se secan · ${VOLCANISM_TEXT[volcanism]}`;
   document.title = `${name} · Terrain`;
 }
 
@@ -105,13 +111,29 @@ const FLOOD_TEXT: Record<FloodLevel, string> = {
   safe: 'A salvo de crecidas',
 };
 
-/** Lo que importa para asentarse: altura, crecidas y agua en la estación seca. */
+const SOIL_TEXT: Record<SoilLevel, string> = {
+  none: 'No se puede cultivar', poor: 'Suelo pobre', fair: 'Suelo aceptable', good: 'Suelo bueno', rich: 'Suelo excelente',
+};
+
+/** Calidad de la tierra y, si es buena, a qué se debe. */
+function soilReport({ fertility, flood, volcanoes, size }: Island, cell: number): string {
+  const level = soilLevel(fertility[cell]);
+  const [x, y] = [(cell % size) / size, ((cell / size) | 0) / size];
+  const reasons = [
+    ...(oldLavaAt(volcanoes, x, y) > 0.4 ? ['lava antigua'] : fineAshAt(volcanoes, x, y) > 0.35 ? ['ceniza volcánica'] : []),
+    ...(flood[cell] < FLOOD_YEARLY ? ['limo de las crecidas'] : []),
+  ];
+  return SOIL_TEXT[level] + (level !== 'none' && level !== 'poor' && reasons.length ? `: ${reasons.join(' y ')}` : '');
+}
+
+/** Lo que importa para asentarse: altura, suelo, crecidas y agua en la estación seca. */
 function siteReport(island: Island, cell: number): string {
   const h = island.height[cell];
   const water = (permanentWaterDistance(island, cell) * MAP_KM) / island.size;
   const distance = water < 0.1 ? 'aquí mismo' : `a ${water.toLocaleString('es', { maximumFractionDigits: 1 })} km`;
   return [
     `${Math.round(h * PEAK_METERS)} m · ${Math.round(temperature(h))} °C de media`,
+    soilReport(island, cell),
     FLOOD_TEXT[floodLevel(island, cell)],
     `Agua todo el año ${distance}`,
     ...(isCoast(island, cell) ? [LANDING_TEXT[island.landing[cell] as Landing]] : []),
