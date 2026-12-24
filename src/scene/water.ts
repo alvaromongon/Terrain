@@ -11,6 +11,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import type { Island } from '../gen/island';
 import { TIDE_RANGE } from '../gen/sea';
+import { shoreGlsl, surfTime, type ShoreMaps } from './shore';
 import { seaLevel, WORLD } from './space';
 
 /** La marea actual, de 0 a 1. */
@@ -30,23 +31,26 @@ Effect.ShadersStore.waterVertexShader = `
 precision highp float;
 attribute vec3 position;
 uniform mat4 viewProjection;
-uniform vec2 sea;
+uniform vec3 sea;
 varying vec3 vPos;
 void main() {
   vPos = position + vec3(0.0, sea.x, 0.0);
   gl_Position = viewProjection * vec4(vPos, 1.0);
 }`;
 
-Effect.ShadersStore.waterFragmentShader = `
+const waterFragment = (n: number) => `
 precision highp float;
 varying vec3 vPos;
 uniform vec3 eye;
 uniform vec3 sun;
 uniform float time;
 uniform sampler2D depthMap;
-// x: altura del mar en la escena; y: lo que ha bajado, en la escala de depthMap.
-uniform vec2 sea;
+uniform sampler2D shoreMap;
+uniform sampler2D foamMap;
+// x: altura del mar en la escena; y: lo que ha bajado, en la escala de depthMap; z: lo mismo, de 0 a 1.
+uniform vec3 sea;
 ${SKY}
+${shoreGlsl(n)}
 float hash(vec2 p) {
   p = fract(p * vec2(0.1031, 0.1130));
   p += dot(p, p.yx + 33.33);
@@ -88,16 +92,45 @@ void main() {
   r.y = abs(r.y);
   vec3 color = mix(water, skyColor(r), fresnel);
 
-  // Rompiente: espuma pegada a la orilla más una ola que avanza hacia ella.
-  float ragged = noise(vPos.xz * 1.6 + time * 0.15);
-  float swash = smoothstep(0.035, 0.0, depth - 0.02 * ragged) * mix(0.25, 1.0, swell);
-  float line = depth * 22.0 + time * 0.35 + ragged * 1.2;
-  float breaker = smoothstep(0.86, 1.0, sin(line * 3.1416)) * smoothstep(0.2, 0.03, depth) * ragged * swell;
-  float foam = clamp(swash * 0.75 + breaker * 0.8, 0.0, 1.0);
-  color = mix(color, vec3(0.96, 0.98, 0.97), foam);
+  vec3 shore = shoreAt(texture2D(shoreMap, shoreUv(vPos.xz)), sea.z);
+  float reefward = mix(9.0, shore.y, inside);
+  float coast = mix(9.0, max(shore.x, 0.0), inside);
+  float foam = 0.0;
+  // En mar abierto no hay nada que calcular.
+  if (min(coast, reefward) < 3.6) {
+  // Encaje de espuma; de lejos, su media.
+  vec2 drift = vec2(noise(vPos.xz * 0.9 + time * 0.1), noise(vPos.xz * 0.9 + 7.0 - time * 0.1)) * 0.12;
+  float lace = texture2D(foamMap, vPos.xz * 0.42 + drift).r * 0.6 + texture2D(foamMap, vPos.zx * 0.19 - drift).r * 0.4;
 
-  float alpha = max(mix(0.3, 1.0, smoothstep(0.0, 0.22, depth)), foam);
-  alpha = max(alpha, fresnel);
+  // Olas que avanzan hacia la orilla: frente nítido y, detrás, espuma que se deshace.
+  float reach = mix(0.8, 3.4, swell);
+  float phase = surfPhase(vPos.xz, time) + coast / mix(0.9, 1.7, swell);
+  float behind = fract(phase);
+  // Cada ola rompe por tramos distintos.
+  float set = smoothstep(0.3, 0.6, noise(vPos.xz * 0.22 + floor(phase) * 17.0));
+  float zone = (1.0 - smoothstep(reach * 0.25, reach, coast)) * mix(0.55, 1.0, swell);
+  float front = smoothstep(0.0, 0.05, behind) * exp(-behind * 14.0);
+  float trail = exp(-behind * 3.2) * smoothstep(0.45, 0.75, lace + 0.25 * exp(-behind * 5.0));
+  float surf = zone * set * max(front * smoothstep(0.15, 0.5, lace + 0.2), trail * 0.75);
+
+  // En el borde del arrecife el mar rompe siempre: de lejos es la línea blanca que marca los pasos.
+  float pulse = 0.86 + 0.14 * sin(6.2832 * (surfPhase(vPos.xz, time) + reefward * 0.5));
+  float breaking = smoothstep(0.25, 0.75, swell) * (1.0 - smoothstep(0.0, 1.05, reefward)) * 0.95;
+  float spill = (1.0 - smoothstep(0.0, 2.2, reefward)) * (1.0 - smoothstep(0.1, 0.7, swell)) * 0.35;
+  float reefFoam = smoothstep(1.0 - (breaking * pulse + spill), 1.5 - (breaking * pulse + spill), lace + 0.2 + 0.25 * noise(vPos.xz * 2.3 - time * 0.3)) * smoothstep(0.0, 0.2, breaking + spill);
+
+  // Labio de la orilla: una línea fina, no una mancha.
+  float lip = (1.0 - smoothstep(0.02, 0.16, coast + 0.12 * lace)) * mix(0.3, 0.7, swell);
+  foam = clamp(max(max(surf, reefFoam), lip), 0.0, 1.0);
+  }
+  // Con el terreno a medio detalle el agua puede cubrir algo de playa: ahí apenas se nota.
+  float afloat = mix(1.0, smoothstep(-0.35, -0.05, shore.x), inside);
+  foam *= afloat;
+  color = mix(color, vec3(0.96, 0.98, 0.97), foam * 0.94);
+
+  // En el borde el agua es una película transparente sobre la arena.
+  float alpha = max(mix(0.08, 0.42, smoothstep(0.0, 0.03, depth)), smoothstep(0.0, 0.24, depth));
+  alpha = max(max(alpha, foam), fresnel * smoothstep(0.0, 0.02, depth)) * mix(0.3, 1.0, afloat);
   color = mix(color, skyColor(vec3(0.0)), smoothstep(400.0, 1500.0, dist));
   gl_FragColor = vec4(color, alpha);
 }`;
@@ -136,22 +169,22 @@ export function createSky(scene: Scene, sun: Vector3): Mesh {
   return sky;
 }
 
-export function createWater(island: Island, state: Tide, scene: Scene, sun: Vector3): Mesh {
+export function createWater(island: Island, state: Tide, shore: ShoreMaps, scene: Scene, sun: Vector3): Mesh {
   const water = CreateGround('water', { width: 4000, height: 4000 }, scene);
-  const material = new ShaderMaterial('water', scene, 'water', {
+  const material = new ShaderMaterial('water', scene, { vertex: 'water', fragmentSource: waterFragment(island.size) }, {
     attributes: ['position'],
     uniforms: ['viewProjection', 'eye', 'sun', 'time', 'sea'],
-    samplers: ['depthMap'],
+    samplers: ['depthMap', 'shoreMap', 'foamMap'],
     needAlphaBlending: true,
   });
   material.setVector3('sun', sun);
   const depth = depthTexture(island, scene);
   material.setTexture('depthMap', depth);
-  let time = 0;
+  material.setTexture('shoreMap', shore.shoreMap);
+  material.setTexture('foamMap', shore.foamMap);
   material.onBindObservable.add(() => {
-    time = (time + scene.getEngine().getDeltaTime() / 1000) % 3600;
-    material.getEffect().setVector3('eye', scene.activeCamera!.globalPosition).setFloat('time', time)
-      .setFloat2('sea', seaLevel(state.tide), ((1 - state.tide) * TIDE_RANGE) / DEPTH_SCALE);
+    material.getEffect().setVector3('eye', scene.activeCamera!.globalPosition).setFloat('time', surfTime())
+      .setFloat3('sea', seaLevel(state.tide), ((1 - state.tide) * TIDE_RANGE) / DEPTH_SCALE, 1 - state.tide);
   });
   water.material = material;
   water.alphaIndex = 1;
