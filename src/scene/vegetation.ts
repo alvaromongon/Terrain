@@ -11,7 +11,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import { Biome } from '../gen/biomes';
 import { riverDistance } from '../gen/hydrology';
 import { Tree, TREE_STRIDE, type Island } from '../gen/island';
-import { createRng } from '../gen/random';
+import { createRng, type Rng } from '../gen/random';
 import { CHUNK, chunkVisible, DetailedGround } from './chunks';
 import { createFoliageMaterial, FAR, FAR_COLOR, FAR_NORMAL, Part } from './foliageMaterial';
 import { elevation, toWorldX, toWorldZ, WORLD } from './space';
@@ -34,6 +34,7 @@ const enum Plant {
   Grass,
   Bush,
   Rock,
+  Taro,
 }
 
 /** Instancias de un modelo en un bloque: matriz (16), color (4) y sensibilidad a la sequía (1). */
@@ -91,7 +92,7 @@ export class Vegetation {
     const flat = crown(scene, 0.62, 0.42, [0, 0.75, 0], [0.47, 0.51, 0.24]);
     this.full = [palm(scene, 9), broadleaf(scene, round), conifer(scene, pointed), acacia(scene, flat)];
     this.simple = [palm(scene, FEW_FRONDS), build('broadleaf-far', [trunk(scene, 0.7, 0.16), round]), build('conifer-far', [pointed]), build('acacia-far', [trunk(scene, 0.75, 0.12), flat])];
-    this.undergrowth = [grass(scene), bush(scene), rock(scene)];
+    this.undergrowth = [grass(scene), bush(scene), rock(scene), taro(scene)];
     for (const mesh of [...this.full, ...this.simple, ...this.undergrowth]) {
       mesh.material = this.material;
       mesh.isPickable = false;
@@ -207,7 +208,7 @@ export class Vegetation {
     const { island, ground } = this;
     const n = island.size;
     const rng = createRng(island.seed ^ Math.imul(cy * 64 + cx + 1, 0x9e3779b1));
-    const batches = [new BatchBuilder(), new BatchBuilder(), new BatchBuilder()];
+    const batches = [new BatchBuilder(), new BatchBuilder(), new BatchBuilder(), new BatchBuilder()];
     for (let k = 0; k < CHUNK * CHUNK * 3; k++) {
       const x = (cx + rng()) * CHUNK;
       const y = (cy + rng()) * CHUNK;
@@ -234,7 +235,57 @@ export class Vegetation {
       batches[kind].add(toWorldX(x, n), ground.at(x, y) - 0.01, toWorldZ(y, n), turn * 6.28, scale, 0.75 + 0.5 * tint, color,
         kind === Plant.Rock ? 0 : THIRST[island.biome[i]]);
     }
+    this.growRiverside(cx, cy, rng, batches);
     return batches.map((b) => b.finish());
+  }
+
+  /** Piedras en los rápidos y, donde el agua va mansa y no se seca, matas de taro y juncos. */
+  private growRiverside(cx: number, cy: number, rng: Rng, batches: BatchBuilder[]): void {
+    const { island, ground } = this;
+    const n = island.size;
+    const cell = WORLD / (n - 1);
+    for (const { points, cells, width, permanent } of island.rivers) {
+      const last = width.length - 1;
+      for (let k = 2; k < last - 1; k++) {
+        const [px, py, w] = [points[k * 3], points[k * 3 + 1], width[k]];
+        if (Math.floor(px / CHUNK) !== cx || Math.floor(py / CHUNK) !== cy) continue;
+        const [dx, dy] = [points[k * 3 + 3] - points[k * 3 - 3], points[k * 3 + 4] - points[k * 3 - 2]];
+        const l = Math.hypot(dx, dy) || 1;
+        const slope = (elevation(island.height[cells[k - 2]]) - elevation(island.height[cells[k + 2]])) / (4 * cell);
+        const biome = island.biome[cells[k]];
+        const put = (kind: Plant, across: number, scale: number, stretch: number, color: Rgb, thirst: number) => {
+          const along = rng() - 0.5;
+          const x = px + (dx * along - dy * across) / l;
+          const y = py + (dy * along + dx * across) / l;
+          if (x < 1 || y < 1 || x >= n - 2 || y >= n - 2 || island.height[(y | 0) * n + (x | 0)] <= 0.002) return;
+          // En una curva o una confluencia la orilla puede ser ya agua de otro tramo.
+          if (kind !== Plant.Rock && riverDistance(island.riverField, n, x, y) < 0.08) return;
+          batches[kind].add(toWorldX(x, n), ground.at(x, y) - 0.01, toWorldZ(y, n), rng() * 6.28, scale, stretch, color, thirst);
+        };
+
+        const wet = mul(ROCK_TONE[biome] ?? [1, 1, 1], 0.72 + 0.2 * rng());
+        const boulders = Math.min(3, Math.floor(Math.max(0, slope - 0.12) * 10 * Math.min(1.5, w) + rng()));
+        for (let b = 0; b < (slope > 0.12 ? boulders : 0); b++) {
+          put(Plant.Rock, (rng() - 0.5) * w * 0.95, (0.05 + 0.16 * rng() ** 2) * Math.min(1.4, 0.5 + w * 0.6), 0.8 + 0.4 * rng(), wet, 0);
+        }
+        for (const side of [-1, 1]) {
+          if (rng() < 0.4) put(Plant.Rock, side * (w / 2 + 0.3 * (rng() - 0.3)), 0.025 + 0.05 * rng() ** 2, 0.6 + 0.3 * rng(), mul(wet, 1.15), 0);
+          if (!permanent[k] || slope > 0.22 || biome === Biome.Beach || biome === Biome.Lava || biome === Biome.Alpine) continue;
+          // A manchas, como crecen; con claros donde se ve la grava.
+          if (rng() < 0.4) {
+            const tone = 0.85 + 0.35 * rng();
+            for (let c = 1 + Math.floor(rng() * 3); c > 0; c--) {
+              put(Plant.Taro, side * (w / 2 + 0.15 + 0.55 * rng()), 0.13 + 0.12 * rng(), 0.8 + 0.4 * rng(), [0.27 * tone, 0.5 * tone, 0.2 * tone], 0.05);
+            }
+          } else if (rng() < 0.5) {
+            const tone = 0.9 + 0.3 * rng();
+            for (let c = 2 + Math.floor(rng() * 3); c > 0; c--) {
+              put(Plant.Grass, side * (w / 2 + 0.1 + 0.4 * rng()), 0.13 + 0.07 * rng(), 1.5 + 0.7 * rng(), [0.42 * tone, 0.58 * tone, 0.24 * tone], 0.15);
+            }
+          }
+        }
+      }
+    }
   }
 }
 
@@ -601,6 +652,36 @@ function grass(scene: Scene): Mesh {
   // Base oscura y puntas claras.
   for (let v = 0; v < positions.length / 3; v++) colors.fill(v % 3 === 2 ? 1.25 : 0.6, v * 4, v * 4 + 3), (colors[v * 4 + 3] = Part.Blade);
   mesh.setVerticesData(VertexBuffer.ColorKind, colors);
+  return sprout(mesh);
+}
+
+/** Taro: hojas grandes en forma de corazón, cada una en su tallo. */
+function taro(scene: Scene): Mesh {
+  // Medio contorno de la hoja: [a lo ancho, a lo largo].
+  const outline = [[0, -0.02], [0.17, -0.16], [0.28, 0.02], [0.2, 0.26], [0, 0.52], [-0.2, 0.26], [-0.28, 0.02], [-0.17, -0.16]];
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const colors: number[] = [];
+  const LEAVES = 7;
+  for (let k = 0; k < LEAVES; k++) {
+    const a = k * 2.4;
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    const reach = 0.12 + 0.06 * k;
+    const height = 1.15 - 0.1 * k;
+    const point = (across: number, along: number, y: number, shade: number) => {
+      positions.push(c * along - s * across, y, s * along + c * across);
+      colors.push(shade, shade, shade, Part.Blade);
+      return positions.length / 3 - 1;
+    };
+    const stem = [point(-0.03, 0, 0, 0.55), point(0.03, 0, 0, 0.55), point(0, reach, height, 0.8)];
+    indices.push(...stem);
+    // El nervio más claro y los bordes caídos.
+    const rib = point(0, reach + 0.12, height + 0.02, 1.4);
+    const rim = outline.map(([u, v]) => point(u, reach + v * 0.95, height - 0.12 * Math.abs(u) - Math.max(0, v) * 0.55, 0.85 + 0.03 * k));
+    rim.forEach((v, i) => indices.push(rib, v, rim[(i + 1) % rim.length]));
+  }
+  const mesh = foliage(scene, 'taro', positions, indices);
+  mesh.setVerticesData(VertexBuffer.ColorKind, new Float32Array(colors));
   return sprout(mesh);
 }
 

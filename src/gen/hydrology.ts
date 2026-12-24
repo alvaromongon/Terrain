@@ -169,6 +169,8 @@ export interface River {
   permanent: Float32Array;
   /** Ancho del cauce por punto, en celdas. */
   width: Float32Array;
+  /** Agua revuelta por punto, 0..1: al pie de los saltos y donde se juntan dos ríos. */
+  churn: Float32Array;
 }
 
 /** Extrae los ríos como polilíneas suavizadas: las celdas de tierra con más caudal. */
@@ -215,7 +217,7 @@ export function traceRivers(flow: Float32Array, net: Drainage, n: number, share:
       points[k * 3 + 1] = ys[k];
       points[k * 3 + 2] = Math.sqrt(flow[own] / max);
     });
-    rivers.push({ points, cells: Int32Array.from(cells), permanent: new Float32Array(cells.length), width: Float32Array.from(cells, (_, k) => riverWidth(points[k * 3 + 2])) });
+    rivers.push({ points, cells: Int32Array.from(cells), permanent: new Float32Array(cells.length), width: Float32Array.from(cells, (_, k) => riverWidth(points[k * 3 + 2])), churn: new Float32Array(cells.length) });
   }
   return rivers;
 }
@@ -302,6 +304,21 @@ export function shapeRivers(rivers: River[], height: Float32Array, n: number, se
       width[k] = Math.min(4, riverWidth(flow) * vary * source * estuary);
       if (k < last) owner.set(cells[k], { river, k });
     }
+    // Al pie de un salto: mucha caída justo antes y poca después. El remolino se apaga río abajo.
+    const drop = (from: number, to: number) => height[cells[Math.max(0, from)]] - height[cells[Math.min(last, to)]];
+    let swirl = 0;
+    for (let k = 0; k <= last; k++) {
+      const [above, below] = [drop(k - 3, k), drop(k, k + 3)];
+      const foot = above > 0.012 ? Math.min(1, Math.max(0, (above - 1.4 * below) / 0.007)) : 0;
+      swirl = Math.max(foot, swirl * 0.6);
+      river.churn[k] = swirl;
+    }
+    if (mouth) {
+      const strength = Math.min(1, (0.8 * width[last]) / mouth.river.width[mouth.k]);
+      for (let k = mouth.k; k < Math.min(mouth.k + 6, mouth.river.churn.length); k++) {
+        mouth.river.churn[k] = Math.max(mouth.river.churn[k], strength * (1 - (k - mouth.k) / 6) * 0.7);
+      }
+    }
   });
 }
 
@@ -310,7 +327,10 @@ export const RIVER_CURRENT_SCALE = 2;
 
 export interface RiverField {
   distance: Uint8Array<ArrayBuffer>;
-  /** Del río más cercano, 4 bytes por punto: régimen (255 permanente), corriente x e y (128 = 0) y semiancho (255 = 2 celdas). */
+  /**
+   * Del río más cercano, 4 bytes por punto: régimen (255 permanente), corriente x e y (128 = 0) y semiancho
+   * (255 = 2 celdas). La corriente mide 1 en agua tranquila y 0.5 donde está revuelta del todo.
+   */
   current: Uint8Array<ArrayBuffer>;
 }
 
@@ -328,7 +348,7 @@ export function buildRiverField(rivers: River[], n: number): RiverField {
       const v = encode(d);
       if (v < distance[at]) distance[at] = v;
     });
-    const { points, permanent, width } = river;
+    const { points, permanent, width, churn } = river;
     const last = width.length - 1;
     // Tangente suave: la de los puntos vecinos, no la del tramo.
     const along = (k: number, axis: number) => points[Math.min(last, k + 1) * 3 + axis] - points[Math.max(0, k - 1) * 3 + axis];
@@ -338,7 +358,7 @@ export function buildRiverField(rivers: River[], n: number): RiverField {
       nearest[at] = v;
       const dx = along(k - 1, 0) * (1 - t) + along(k, 0) * t;
       const dy = along(k - 1, 1) * (1 - t) + along(k, 1) * t;
-      const l = Math.sqrt(dx * dx + dy * dy) || 1;
+      const l = (Math.sqrt(dx * dx + dy * dy) || 1) / (1 - 0.5 * (churn[k - 1] * (1 - t) + churn[k] * t));
       current[at * 4] = 255 * (permanent[k - 1] * (1 - t) + permanent[k] * t);
       current[at * 4 + 1] = Math.round(128 + (127 * dx) / l);
       current[at * 4 + 2] = Math.round(128 + (127 * dy) / l);

@@ -61,7 +61,7 @@ self.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
       island.landing.buffer,
       island.trees.buffer,
       island.color.buffer,
-      ...island.rivers.flatMap((r) => [r.points.buffer, r.cells.buffer, r.permanent.buffer, r.width.buffer]),
+      ...island.rivers.flatMap((r) => [r.points.buffer, r.cells.buffer, r.permanent.buffer, r.width.buffer, r.churn.buffer]),
       ...chunks.flatMap(buffers),
     ],
   });

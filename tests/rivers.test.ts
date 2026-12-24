@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RIVER_CURRENT_SCALE, riverDistance } from '../src/gen/hydrology';
-import { generateIsland } from '../src/gen/island';
+import { Biome } from '../src/gen/biomes';
+import { generateIsland, TREE_STRIDE } from '../src/gen/island';
 import { floodLevel } from '../src/gen/seasons';
 
 const island = generateIsland(7, 256);
@@ -51,5 +52,41 @@ describe('forma de los ríos', () => {
       if ((riverCurrent[at + 1] - 128) * dx + (riverCurrent[at + 2] - 128) * dy > 0) along++;
     }
     expect(along / (width.length - 4)).toBeGreaterThan(0.97);
+  });
+
+  it('el agua se revuelve en pocos sitios, y siempre con un salto o una confluencia cerca', () => {
+    const joins = new Set(rivers.map(({ cells }) => cells[cells.length - 1]));
+    let total = 0;
+    let rough = 0;
+    for (const { cells, churn } of rivers) {
+      churn.forEach((c, k) => {
+        total++;
+        if (c < 0.3) return;
+        rough++;
+        const before = cells.subarray(Math.max(0, k - 8), k + 1);
+        const fall = height[before[0]] - height[cells[k]];
+        expect(fall > 0.012 || before.some((cell) => joins.has(cell))).toBe(true);
+      });
+    }
+    expect(rough).toBeGreaterThan(0);
+    expect(rough / total).toBeLessThan(0.3);
+  });
+
+  it('en terreno seco, los árboles se juntan en las orillas de los cauces', () => {
+    const n = 512;
+    const { trees, biome, riverField } = generateIsland(42, n);
+    const dry = (cell: number) => biome[cell] === Biome.Arid || biome[cell] === Biome.Savanna;
+    const near = (x: number, y: number) => {
+      const bank = riverDistance(riverField, n, x, y);
+      return bank > 0.8 && bank < 1.9;
+    };
+    const [land, planted] = [[0, 0], [0, 0]];
+    for (let i = 0; i < n * n; i++) if (dry(i)) land[near(i % n, (i / n) | 0) ? 1 : 0]++;
+    for (let t = 0; t < trees.length; t += TREE_STRIDE) {
+      const [x, y] = [trees[t], trees[t + 1]];
+      if (dry((y | 0) * n + (x | 0))) planted[near(x, y) ? 1 : 0]++;
+    }
+    expect(land[1]).toBeGreaterThan(300);
+    expect(planted[1] / land[1]).toBeGreaterThan((1.5 * planted[0]) / land[0]);
   });
 });
