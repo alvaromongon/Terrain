@@ -23,7 +23,7 @@ npm run dev
 
 ## Cómo se genera una isla
 
-1. **Forma y levantamiento** (`src/gen/island.ts`): ruido de gradiente deformado, a media resolución, más el escudo de uno a tres volcanes (`src/gen/volcanoes.ts`). El más joven está activo y conserva el cono, el cráter y la lava; los demás son calderas gastadas.
+1. **Forma y levantamiento** (`src/gen/island.ts`): ruido de gradiente deformado, a media resolución, más el escudo de los volcanes, si los hay (`src/gen/volcanoes.ts`). La semilla decide la clase de isla: 35 % con un volcán activo, que conserva el cono, el cráter y la lava; 40 % con calderas apagadas; 25 % sin volcán reconocible. Cuanto más vieja, más baja.
 2. **Erosión fluvial** (`src/gen/hydrology.ts`): en cada paso se calcula el drenaje con *priority-flood* y el agua excava los valles (*stream power*). Garantiza que todo río baja hasta el mar.
 3. **Relieve habitable**: las tierras bajas se aplanan y las pendientes quedan para lo alto, sin cambiar qué celda está por encima de cuál, así que los ríos siguen valiendo.
 4. **Clima**: el viento húmedo entra por el oeste y descarga al subir las montañas. El este queda seco.
@@ -54,6 +54,7 @@ Se calculan al generar la isla (`src/gen/seasons.ts`), así que el juego puede u
 - **Forma de los ríos** (`shapeRivers` en `src/gen/hydrology.ts`): meandros en el llano, anchos variables, nacimientos finos y afluentes que entran a favor de la corriente. El agua fluye río abajo, con el fondo visible en la orilla, piedras en los rápidos y espuma al pie de los saltos y en las confluencias. En las orillas mansas crecen taro y juncos, y los árboles se juntan junto a los cauces, también en los torrentes de la zona seca.
 - **Régimen de los ríos**: cada tramo es permanente o torrente según el agua que su cuenca aporta sin lluvias. Un mismo río puede secarse al cruzar la zona árida.
 - **Riesgo de inundación**: altura de cada celda sobre el cauce al que desagua, comparada con lo que sube ese río en una crecida. Distingue lo que se inunda cada año, lo que solo se inunda en crecidas excepcionales y lo que está a salvo.
+- **Suelo** (`src/gen/soil.ts`): lo buena que es cada celda para cultivar. Cuentan la lluvia, la lava antigua, la ceniza que el alisio lleva hacia el este, el limo de las crecidas, la pendiente y el frío. La lava reciente es estéril. Se consulta con un clic en el terreno.
 
 Cambiar de estación no regenera nada: el material del suelo interpola entre estados.
 

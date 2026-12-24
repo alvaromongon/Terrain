@@ -1,0 +1,44 @@
+import { Biome, temperature, type RainBands } from './biomes';
+import { PEAK } from './island';
+import { FLOOD_RARE, FLOOD_YEARLY } from './seasons';
+import { fineAshAt, oldLavaAt, type Volcano } from './volcanoes';
+
+interface Ground {
+  height: Float32Array;
+  rain: Float32Array;
+  bands: RainBands;
+  biome: Uint8Array;
+  flood: Float32Array;
+  volcanoes: Volcano[];
+}
+
+const STERILE: ReadonlySet<number> = new Set([Biome.Ocean, Biome.Beach, Biome.Snow, Biome.Mangrove, Biome.Lava]);
+const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v - from) / (to - from)));
+
+/**
+ * Lo buena que es la tierra, de 0 a 1. La lluvia pone la base; la lava antigua y la ceniza la
+ * enriquecen, sobre todo donde llueve, que es lo que las convierte en suelo; las crecidas dejan
+ * limo en las vegas. En pendiente o con frío, nada de eso sirve.
+ */
+export function soilFertility({ height, rain, bands, biome, flood, volcanoes }: Ground, n: number): Float32Array {
+  const out = new Float32Array(n * n);
+  for (let i = 0; i < out.length; i++) {
+    if (height[i] <= 0 || STERILE.has(biome[i])) continue;
+    const [x, y] = [(i % n) / n, ((i / n) | 0) / n];
+    const water = 0.15 * ramp(0, bands.arid, rain[i]) + 0.35 * ramp(bands.arid, bands.dry, rain[i]) + 0.5 * ramp(bands.dry, bands.wet, rain[i]);
+    const ash = Math.max(oldLavaAt(volcanoes, x, y), 0.6 * fineAshAt(volcanoes, x, y));
+    const silt = 1 - ramp(FLOOD_YEARLY, FLOOD_RARE, flood[i]);
+    const gx = height[i + 1] - height[i - 1];
+    const gy = height[i + n] - height[i - n];
+    const slope = Math.sqrt(gx * gx + gy * gy) * n * PEAK * 0.5;
+    const usable = (1 - ramp(0.18, 0.55, slope)) * ramp(9, 19, temperature(height[i]));
+    out[i] = Math.min(1, (0.08 + 0.42 * water + ash * (0.1 + 0.45 * water) + 0.22 * silt) * usable);
+  }
+  return out;
+}
+
+export type SoilLevel = 'none' | 'poor' | 'fair' | 'good' | 'rich';
+
+export function soilLevel(fertility: number): SoilLevel {
+  return fertility < 0.08 ? 'none' : fertility < 0.28 ? 'poor' : fertility < 0.48 ? 'fair' : fertility < 0.68 ? 'good' : 'rich';
+}

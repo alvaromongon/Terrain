@@ -13,7 +13,7 @@ describe('generateIsland', () => {
     expect(islands[1].height).not.toEqual(islands[0].height);
   });
 
-  it.each(islands)('semilla $seed: isla rodeada de mar', ({ height }) => {
+  it.each(islands)('semilla $seed: isla rodeada de mar', ({ height, volcanism }) => {
     for (let k = 0; k < SIZE; k++) {
       for (const i of [k, k * SIZE, k * SIZE + SIZE - 1, (SIZE - 1) * SIZE + k]) {
         expect(height[i]).toBeLessThanOrEqual(0);
@@ -22,7 +22,7 @@ describe('generateIsland', () => {
     const land = height.filter((h) => h > 0).length / height.length;
     expect(land).toBeGreaterThan(0.1);
     expect(land).toBeLessThan(0.5);
-    expect(Math.max(...height)).toBeCloseTo(1, 5);
+    expect(Math.max(...height)).toBeCloseTo({ active: 1, dormant: 0.8, none: 0.58 }[volcanism], 5);
   });
 
   it.each(islands)('semilla $seed: toda el agua baja hasta el mar', ({ height, receiver }) => {
@@ -36,12 +36,14 @@ describe('generateIsland', () => {
     expect({ uphill, stuck }).toEqual({ uphill: 0, stuck: 0 });
   });
 
-  it.each(islands)('semilla $seed: ríos y biomas variados', ({ rivers, biome, trees, height }) => {
+  it.each(islands)('semilla $seed: ríos y biomas variados', ({ rivers, biome, trees, height, volcanism }) => {
     expect(rivers.length).toBeGreaterThan(5);
     const present = new Set(biome);
-    for (const b of [Biome.Beach, Biome.Arid, Biome.Savanna, Biome.Woodland, Biome.Rainforest, Biome.Snow]) {
+    for (const b of [Biome.Beach, Biome.Arid, Biome.Savanna, Biome.Woodland, Biome.Rainforest]) {
       expect(present).toContain(b);
     }
+    // Solo las cumbres jóvenes llegan a la nieve.
+    expect(present.has(Biome.Snow)).toBe(volcanism === 'active');
     for (let t = 0; t < trees.length; t += TREE_STRIDE) {
       expect(height[(trees[t + 1] | 0) * SIZE + (trees[t] | 0)]).toBeGreaterThan(0);
     }
@@ -60,7 +62,7 @@ describe('generateIsland', () => {
     expect(wall / land).toBeLessThan(0.2);
   });
 
-  it.each(islands)('semilla $seed: volcán activo tierra adentro, con cráter y lava', ({ volcanoes, height, biome }) => {
+  it.each(islands.filter((i) => i.volcanism === 'active'))('semilla $seed: volcán activo tierra adentro, con cráter y lava', ({ volcanoes, height, biome }) => {
     expect(volcanoes.length).toBeGreaterThanOrEqual(1);
     expect(volcanoes.map((v) => v.active)).toEqual(volcanoes.map((_, k) => k === 0));
     const [v] = volcanoes;

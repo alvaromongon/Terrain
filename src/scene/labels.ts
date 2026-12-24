@@ -34,9 +34,9 @@ export class Labels {
     this.island = island;
     const n = island.size;
     const volcano = island.volcanoes[0];
-    const [vx, vy] = [volcano.x * n, volcano.y * n];
+    const [vx, vy] = volcano ? [volcano.x * n, volcano.y * n] : [0, 0];
     // El volcán lleva su propio rótulo: las cimas de su cráter no cuentan como otras cumbres.
-    const peaks = findPeaks(island, 9).filter((i) => Math.hypot((i % n) - vx, ((i / n) | 0) - vy) > volcano.crater * n * 2.5);
+    const peaks = findPeaks(island, 9).filter((i) => !volcano || Math.hypot((i % n) - vx, ((i / n) | 0) - vy) > volcano.crater * n * 2.5);
     const rivers = [...island.rivers]
       .map((river) => ({ points: river.points, torrent: isTorrent(river), weight: river.points.length * river.points[river.points.length - 1] }))
       .sort((a, b) => b.weight - a.weight)
@@ -51,7 +51,7 @@ export class Labels {
       return { element, at: new Vector3(toWorldX(gx, n), h + lift, toWorldZ(gy, n)), major, visible: false };
     };
     this.labels = [
-      make(vx, vy, 2.2, true, 'peak', `Volcán ${names[peaks.length + rivers.length]}`),
+      ...(volcano ? [make(vx, vy, 2.2, true, 'peak', `${volcano.active ? 'Volcán' : 'Caldera'} ${names[peaks.length + rivers.length]}`)] : []),
       ...peaks.map((i, k) =>
         make(i % n, (i / n) | 0, 0.8, k < 3, 'peak', names[k], `${Math.round(island.height[i] * PEAK_METERS)} m`)),
       ...rivers.map(({ points, torrent }, k) => {

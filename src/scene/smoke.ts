@@ -58,9 +58,10 @@ void main() {
   gl_FragColor = vec4(color, body * fade * 0.8);
 }`;
 
-/** Penacho del volcán activo: la señal de que sigue vivo. */
-export function createSmoke(island: Island, scene: Scene): Mesh {
+/** Penacho del volcán activo: la señal de que sigue vivo. Sin él, no hay humo. */
+export function createSmoke(island: Island, scene: Scene): Mesh | null {
   const [volcano] = island.volcanoes;
+  if (!volcano?.active) return null;
   const n = island.size;
   const [x, z] = [toWorldX(volcano.x * n, n), toWorldZ(volcano.y * n, n)];
   const crater = new Vector3(x, surfaceAt(island, x, z) + 0.3, z);
