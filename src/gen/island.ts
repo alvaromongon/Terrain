@@ -1,5 +1,5 @@
 import { BIOMES, Biome, classify, type RainBands } from './biomes';
-import { accumulate, buildRiverField, computeDrainage, erode, riverDistance, shapeRivers, traceRivers, type River } from './hydrology';
+import { accumulate, buildRiverField, computeDrainage, erode, RIVER_CURRENT_SCALE, riverDistance, shapeRivers, traceRivers, type River, type RiverField } from './hydrology';
 import { buildSeaFloor, findLandings } from './sea';
 import { floodRisk, markPermanent } from './seasons';
 import { ashAt, carveCrater, coneHeight, placeVolcanoes, shieldUplift, type Volcano } from './volcanoes';
@@ -78,7 +78,7 @@ export function generateIsland(seed: number, size = 512): Island {
   const { reef, swell } = buildSeaFloor(seed, height, flow, rivers, size);
   const landing = findLandings({ height, size });
   const { distance: riverField, current: riverCurrent } = buildRiverField(rivers, size);
-  const trees = plantTrees(seed, height, biome, riverField, size);
+  const trees = plantTrees(seed, height, biome, { distance: riverField, current: riverCurrent }, size);
   const colorSize = size * 2;
   const color = paintGround(seed, height, rain, reef, volcanoes, bands, size, colorSize);
   return { seed, size, height, volcanoes, rain, biome, flow, receiver: net.receiver, rivers, riverField, riverCurrent, flood, reef, swell, landing, trees, color, colorSize };
@@ -224,7 +224,7 @@ function plantTrees(
   seed: number,
   height: Float32Array,
   biome: Uint8Array,
-  riverField: Uint8Array,
+  river: RiverField,
   n: number,
 ): Float32Array {
   const rng = createRng(seed + 11);
@@ -241,16 +241,24 @@ function plantTrees(
       const i = (y | 0) * n + (x | 0);
       const b = biome[i] as Biome;
       let chance = BIOMES[b].trees;
-      if (chance === 0 || riverDistance(riverField, n, x, y) < 0.35) continue;
+      if (chance === 0) continue;
+      const bank = riverDistance(river.distance, n, x, y);
+      if (bank < 0.35) continue;
       // Claros: agrupa los árboles en manchas en vez de repartirlos por igual.
       chance *= 0.9 + 1.5 * clearing((x / n) * 38, (y / n) * 38);
       const slope = Math.abs(height[i + 1] - height[i - 1]) + Math.abs(height[i + n] - height[i - n]);
       if (slope * n > 24) chance *= 0.25;
+      // Bosque de ribera: tupido junto al agua que no se seca; en los torrentes, una hilera de
+      // árboles que viven de la humedad bajo la grava y delatan el cauce en terreno seco.
+      const at = (Math.round(y * RIVER_CURRENT_SCALE) * n * RIVER_CURRENT_SCALE + Math.round(x * RIVER_CURRENT_SCALE)) * 4;
+      const beside = b !== Biome.Beach && bank > 0.8 && bank < 1.9;
+      const riverside = beside && river.current[at] > 127;
+      if (beside) chance = Math.max(chance, riverside ? 0.42 : 0.24);
       if (roll > chance) continue;
       const h = height[i];
       let kind = Tree.Broadleaf;
       if (b === Biome.Beach || (h < 0.035 && tint < 0.6 && b !== Biome.Arid)) kind = Tree.Palm;
-      else if (b === Biome.Arid || b === Biome.Savanna) kind = Tree.Acacia;
+      else if (!riverside && (b === Biome.Arid || b === Biome.Savanna)) kind = Tree.Acacia;
       else if (b === Biome.Alpine || (b === Biome.MontaneForest && tint < 0.7)) kind = Tree.Conifer;
       trees.push(x, y, kind, 0.7 + 0.6 * size, tint);
     }

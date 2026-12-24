@@ -139,14 +139,15 @@ ${shoreGlsl(this.size)}`,
         float gentle = smoothstep(0.86, 0.97, slopeNormal.y);
         float pebbles = textureLod(detailNoise, gp * 1.7, streamLod).b;
         float patches = smoothstep(0.42, 0.62, broad.b);
-        float strand = mix(0.06, 0.55, patches * gentle) * min(1.0, halfWidth * 1.6) + (pebbles - 0.5) * 0.3 * close;
+        float strand = mix(0.06, 0.55, patches * gentle) * min(1.0, halfWidth * 1.6) + (pebbles - 0.5) * 0.3 * close * gentle;
         vec3 bed = mix(vec3(0.34, 0.31, 0.26), vec3(0.72, 0.67, 0.57), smoothstep(0.3, 0.72, pebbles));
-        baseColor.rgb *= mix(0.6, 1.0, smoothstep(0.0, 0.9, bank + (fine.b - 0.5) * 0.3 * close));
+        baseColor.rgb *= mix(0.6, 1.0, smoothstep(0.0, 0.9, bank + (fine.b - 0.5) * 0.3 * close * gentle));
         float gravel = max(channel, (1.0 - smoothstep(-0.05, 0.1, bank - strand)) * shore);
         baseColor.rgb = mix(baseColor.rgb, bed * mix(0.6, 1.0, smoothstep(0.0, 0.35, edge)), gravel * 0.92);
 
         // Corriente: dos fases del mismo dibujo, arrastradas río abajo; más deprisa en pendiente.
         vec2 heading = vec2(current.g, 0.0 - current.b) * 255.0 - vec2(128.0, -128.0);
+        float churn = clamp((0.96 - length(heading) / 127.0) / 0.42, 0.0, 1.0);
         heading /= max(length(heading), 1.0);
         // La pendiente que cuenta es la del agua, no la del talud del cauce.
         float steep = smoothstep(0.15, 0.8, dot(slopeNormal.xz, heading) / max(slopeNormal.y, 0.1));
@@ -166,6 +167,8 @@ ${shoreGlsl(this.size)}`,
         // Espuma: vetas blancas en los rápidos y un hilo donde el agua roza la orilla.
         float lace = smoothstep(0.60 - 0.12 * steep, 0.78 - 0.10 * steep, flow + (fine.b - 0.5) * 0.12);
         float foam = lace * steep * 0.85 + smoothstep(0.52, 0.64, flow) * smoothstep(-0.22, -0.02, edge) * 0.35 * (0.3 + steep);
+        // Al pie de un salto el agua hierve; río abajo la espuma se deshace en vetas.
+        foam += churn * smoothstep(0.62 - 0.3 * churn, 0.74 - 0.22 * churn, flow + (fine.b - 0.5) * 0.25);
         stream = mix(stream, vec3(0.90, 0.96, 0.97), clamp(foam, 0.0, 0.9) * close);
         // De lejos no se distingue el fondo: el río se lee como una línea de agua.
         float clear = mix(0.95, mix(0.42, 0.93, deep), close);
