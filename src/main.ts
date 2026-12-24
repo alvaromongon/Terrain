@@ -154,6 +154,8 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-turn]')
   });
 }
 
+$('north').addEventListener('click', () => view?.camera.faceNorth());
+
 // Un clic sin arrastre consulta el terreno.
 let down = { x: 0, y: 0 };
 canvas.addEventListener('pointerdown', (e) => {
@@ -162,6 +164,7 @@ canvas.addEventListener('pointerdown', (e) => {
   info.hidden = true;
 });
 canvas.addEventListener('wheel', () => (info.hidden = true), { passive: true });
+canvas.addEventListener('dblclick', () => (info.hidden = true));
 canvas.addEventListener('pointerup', (e) => {
   if (e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
   const cell = view?.cellAt(e.clientX, e.clientY);
@@ -191,6 +194,8 @@ setInterval(() => {
 
 try {
   view = new IslandView(canvas, $('labels'));
+  const needle = document.querySelector<HTMLElement>('#north span')!;
+  view.onHeading = (angle) => (needle.style.transform = `rotate(${angle.toFixed(3)}rad)`);
   // El navegador puede restaurar los controles al recargar: la vista los sigue.
   view.setSeason((document.querySelector<HTMLInputElement>('[name=season]:checked')?.value ?? 'rains') as Season);
   view.setTide(document.querySelector<HTMLInputElement>('[name=tide]:checked')?.value !== 'low');

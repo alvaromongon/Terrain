@@ -19,7 +19,7 @@ npm run dev
 | `npm test` | Tests del generador |
 | `npm run build` | Comprueba tipos y genera el sitio estático en `dist/` |
 
-**Controles:** arrastrar o WASD para moverse, botón derecho o Q/E para girar, rueda o pellizco para acercar, clic para consultar el terreno. Con los dedos: uno desplaza; dos acercan, giran o, deslizando ambos en vertical, inclinan la vista.
+**Controles:** arrastrar o WASD para moverse, rueda o pellizco para acercarse a lo que señala el cursor, botón derecho (o mayúsculas y arrastrar) para girar e inclinar alrededor de ese punto, doble clic para ir a un sitio, brújula para volver al norte y clic para consultar el terreno. Q/E también giran. Con los dedos: uno desplaza; dos acercan, giran o, deslizando ambos en vertical, inclinan la vista.
 
 ## Cómo se genera una isla
 

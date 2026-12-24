@@ -42,6 +42,9 @@ export class IslandView {
   private readonly labels: Labels;
   private readonly quality: AdaptiveResolution;
 
+  /** Recibe en cada fotograma cuánto está girado el mapa. */
+  onHeading: (angle: number) => void = () => {};
+
   constructor(canvas: HTMLCanvasElement, labels: HTMLElement) {
     this.engine = new Engine(canvas, true, { powerPreference: 'high-performance' });
     // En pantallas de alta densidad, más de 2 píxeles por punto cuesta mucho y no se nota.
@@ -68,6 +71,7 @@ export class IslandView {
       this.terrain?.update(eye);
       this.vegetation?.update(eye, this.scene.frustumPlanes ?? null, this.season.dry);
       this.labels.update();
+      this.onHeading(this.camera.heading);
     });
     this.engine.runRenderLoop(() => {
       // Antes de dibujar: cambiar la resolución borra el lienzo.
@@ -145,8 +149,8 @@ export class IslandView {
   /** Punto de la isla o del mar cercano bajo la pantalla. */
   private pick(px: number, py: number): Vector3 | null {
     if (!this.island) return null;
-    const scale = 1 / this.engine.getHardwareScalingLevel();
-    const ray = this.scene.createPickingRay(px * scale, py * scale, Matrix.Identity(), this.camera.camera);
+    // En píxeles CSS: Babylon ya aplica la escala de la pantalla.
+    const ray = this.scene.createPickingRay(px, py, Matrix.Identity(), this.camera.camera);
     // Avanzar sobre el mapa de alturas es mucho más barato que probar 500.000 triángulos.
     let previous = 0;
     for (let t = 0; t < 900; t += 0.4) {
