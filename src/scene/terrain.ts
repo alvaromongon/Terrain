@@ -135,7 +135,8 @@ function paintTexture(island: Island, scene: Scene): DynamicTexture {
   ctx.drawImage(base, 0, 0, side, side);
   ctx.scale(side / n, side / n);
   ctx.translate(0.5, 0.5);
-  ctx.fillStyle = 'rgba(14, 30, 18, 0.34)';
+  // Negro puro: con cualquier tinte, el suelo tomaría la sombra sobre arena por pasto.
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
   for (let t = 0; t < trees.length; t += TREE_STRIDE) {
     const scale = trees[t + 3];
     const r = (trees[t + 2] === Tree.Conifer ? 0.8 : 1.1) * scale;

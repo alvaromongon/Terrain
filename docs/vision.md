@@ -80,7 +80,17 @@ El simulador de la isla (`src/gen`): datos deterministas y con tests. No sabe na
 Lo que se ve y se toca (`src/scene`, interfaz): gráficos, cámara, movimiento, móvil, sonido.
 
 - **[A]** Capas como Google Maps: de lejos, lo general; al acercarse, cada vez más detalle.
-- **[P]** Que cambie también la información: de lejos biomas, vientos y nombres; a media distancia cuencas y zonas inundables; de cerca peces y tu gente.
+- **[OK]** Cada altura responde a una pregunta del jugador. Es una idea inicial: puede cambiar cuando se pruebe. No está empezada.
+
+  | Altura | Pregunta | Qué se vería |
+  |---|---|---|
+  | Isla entera | ¿Qué lado me conviene? | Nombres de las regiones, zonas húmedas y secas, viento |
+  | Una comarca | ¿Dónde me instalo? | Cuencas, agua que no se seca, zonas inundables, desembarcos |
+  | Un valle | ¿Qué hay aquí? | El paisaje; más adelante, peces y tu gente |
+
+  - **Con el zoom**, solo rótulos y líneas finas: el terreno nunca se colorea solo.
+  - **Con botones**, las capas que pintan el mapa: biomas, lluvia, cuencas y las dos que ya existen (desembarcos y zonas inundables).
+  - Con la niebla de la partida, las capas solo muestran lo explorado.
 - Animación de la canoa y las personas; sonido **[P]**.
 - Avisos conocidos: los nombres de cumbres pueden pisar el título; los ríos terminan antes del mar en bajamar.
 
@@ -88,7 +98,7 @@ Lo que se ve y se toca (`src/scene`, interfaz): gráficos, cámara, movimiento, 
 
 Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests y cómo se trabaja en el repo.
 
-- Medir la fluidez en un móvil y en el zoom máximo. Dato conocido: 120 FPS en el ordenador de Álvaro a media distancia, antes de estaciones y mareas.
+- Medir la fluidez en un móvil y en el zoom máximo. Dato conocido: 120 FPS a resolución completa en el ordenador de Álvaro, desde la isla entera hasta la selva de cerca (725.000 triángulos). Falta el móvil.
 - Probar los gestos táctiles y Safari en dispositivos reales: solo se han simulado.
 - Guardar y compartir partidas **[P]**.
 
