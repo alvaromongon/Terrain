@@ -15,6 +15,7 @@ import { AdaptiveResolution } from './quality';
 import { Labels } from './labels';
 import { Terrain, type ChunkRequester } from './terrain';
 import { Vegetation } from './vegetation';
+import { createClouds } from './clouds';
 import { createShoreMaps } from './shore';
 import { createSmoke } from './smoke';
 import { createSky, createWater } from './water';
@@ -33,6 +34,7 @@ export class IslandView {
   private vegetation: Vegetation | null = null;
   private water: Mesh | null = null;
   private smoke: Mesh | null = null;
+  private clouds: Mesh | null = null;
   /** Lo que se ve ahora y a dónde se dirige: las estaciones cambian poco a poco. */
   private readonly season: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0 };
   private readonly goal: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0 };
@@ -82,6 +84,7 @@ export class IslandView {
     this.vegetation?.dispose();
     this.water?.dispose(false, true);
     this.smoke?.dispose(false, true);
+    this.clouds?.dispose(false, true);
     this.island = island;
     this.camera.reset();
     const shore = createShoreMaps(island, this.scene);
@@ -89,6 +92,7 @@ export class IslandView {
     this.vegetation = new Vegetation(island, this.scene);
     this.water = createWater(island, this.season, shore, this.scene, this.sun);
     this.smoke = createSmoke(island, this.scene);
+    this.clouds = createClouds(island, this.season, this.scene);
     this.labels.show(island);
   }
 

@@ -16,6 +16,8 @@ import { detailTexture } from './groundMaterial';
  * si la malla no es transparente.
  */
 export const enum Part {
+  /** Roca: cada una se talla distinta según dónde está. */
+  Stone = 2,
   Solid = 1,
   /** Se mece con el viento: hierba y palmas. */
   Blade = 0.8,
@@ -85,6 +87,15 @@ class FoliagePlugin extends MaterialPluginBase {
         varying vec3 vFacing;`,
         CUSTOM_VERTEX_UPDATE_POSITION: `
         #ifdef INSTANCES
+        if (color.a > 1.5) {
+          // Unos cuantos cortes planos al azar, como fracturas: ninguna roca repite forma.
+          vec3 seed = fract(sin(world3.xzx * vec3(12.9898, 78.233, 39.425)) * 43758.5453);
+          for (int k = 0; k < 5; k++) {
+            seed = fract(seed * vec3(7.13, 5.71, 9.37) + 0.317);
+            vec3 cut = normalize(vec3(seed.x - 0.5, seed.y * 0.75 - 0.1, seed.z - 0.5));
+            positionUpdated -= cut * max(0.0, dot(positionUpdated, cut) - (0.42 + 0.3 * seed.y));
+          }
+        }
         if (far.w > 0.0) {
           // Cada planta cambia a su distancia, algo distinta de la de su vecina: no se ve un frente.
           float range = far.w * (0.9 + 0.1 * fract(sin(dot(world3.xz, vec2(12.9898, 78.233))) * 43758.5453));
@@ -120,7 +131,21 @@ class FoliagePlugin extends MaterialPluginBase {
         varying vec3 vSpot;
         varying vec3 vFacing;`,
       CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `
-        if (vPart < 0.5) {
+        if (vPart > 1.5) {
+          // Aristas vivas: la normal de la cara, algo suavizada y con grano.
+          vec3 face = normalize(cross(dFdx(vPositionW), dFdy(vPositionW)));
+          face *= sign(dot(face, viewDirectionW));
+          vec3 side = face * face;
+          vec3 spot = vSpot * 2.3;
+          vec4 grain = texture2D(leafNoise, spot.xz) * side.y + texture2D(leafNoise, spot.xy) * side.z + texture2D(leafNoise, spot.zy) * side.x;
+          float veins = texture2D(leafNoise, vSpot.xz * 0.7 + vSpot.y * vec2(0.3, 2.9)).b;
+          normalW = normalize(face * 0.8 + normalW * 0.35 + (grain.rbg - 0.5) * 0.7);
+          // El tono de la instancia tira a verde donde hay humedad: ahí cría musgo por arriba.
+          float damp = smoothstep(0.96, 1.1, baseColor.g / max(baseColor.r, 0.01));
+          baseColor.rgb *= 1.0 + (grain.b - 0.5) * 0.8 + (veins - 0.5) * 0.45;
+          float moss = damp * smoothstep(0.45, 0.8, face.y + (grain.b - 0.5) * 0.9);
+          baseColor.rgb = mix(baseColor.rgb, vec3(0.25, 0.38, 0.13) * (0.7 + 0.7 * grain.b), moss * 0.85);
+        } else if (vPart < 0.5) {
           vec4 sprig = texture2D(leafSprig, vSprig);
           if (sprig.a < 0.45) discard;
           // El color viene multiplicado por el alfa: dividirlo evita un cerco oscuro en el borde.
