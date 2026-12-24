@@ -31,11 +31,11 @@ describe.each(islands)('estaciones, semilla $seed', (island) => {
   });
 
   it('mide la distancia al agua permanente', () => {
-    // Se excluye la última celda: es la confluencia o el mar.
-    const inner = rivers.flatMap((r) => Array.from(r.cells.subarray(0, -1), (c, k) => [c, r.permanent[k]]));
-    const wet = inner.find(([, p]) => p === 1)!;
-    const dry = inner.find(([, p]) => p === 0)!;
-    expect(permanentWaterDistance(island, wet[0])).toBe(0);
-    expect(permanentWaterDistance(island, dry[0])).toBeGreaterThan(0);
+    // Se mide hasta donde se ve el agua. Se excluye el último punto: es la confluencia o el mar.
+    const inner = rivers.flatMap(({ points, permanent }) => Array.from(permanent.subarray(0, -1), (p, k) =>
+      [Math.round(points[k * 3 + 1]) * n + Math.round(points[k * 3]), p]));
+    for (const [cell, p] of inner) if (p === 1) expect(permanentWaterDistance(island, cell)).toBeLessThan(0.75);
+    const dry = inner.filter(([, p]) => p === 0).map(([cell]) => permanentWaterDistance(island, cell));
+    expect(Math.max(...dry)).toBeGreaterThan(5);
   });
 });

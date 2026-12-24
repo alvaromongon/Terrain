@@ -65,6 +65,20 @@ export function floodRisk(
     const rise = 0.004 + 0.022 * Math.sqrt(flow[c] / max);
     risk[i] = Math.min(FLOOD_SAFE, (height[i] - height[c]) / rise);
   }
+  // Los meandros se apartan del fondo del valle: donde se ve el río también es cauce.
+  for (const { points, width } of rivers) {
+    for (let k = 0; k < width.length - 1; k++) {
+      const [x, y, r] = [points[k * 3], points[k * 3 + 1], Math.max(0.5, width[k] / 2)];
+      for (let j = Math.ceil(y - r); j <= y + r; j++) {
+        for (let i = Math.ceil(x - r); i <= x + r; i++) {
+          const cell = j * n + i;
+          if (height[cell] <= 0 || (i - x) * (i - x) + (j - y) * (j - y) > r * r) continue;
+          risk[cell] = 0;
+          channel[cell] = cell;
+        }
+      }
+    }
+  }
   // Suaviza los escalones entre celdas vecinas que desaguan a tramos distintos.
   const smooth = risk.slice();
   for (let q = seaCount; q < order.length; q++) {
@@ -89,11 +103,11 @@ export function permanentWaterDistance({ rivers, size: n }: Pick<Island, 'rivers
   const x = cell % n;
   const y = (cell / n) | 0;
   let best = Infinity;
-  for (const { cells, permanent } of rivers) {
-    for (let k = 0; k < cells.length - 1; k++) {
+  for (const { points, permanent } of rivers) {
+    for (let k = 0; k < permanent.length - 1; k++) {
       if (!permanent[k]) continue;
-      const dx = (cells[k] % n) - x;
-      const dy = ((cells[k] / n) | 0) - y;
+      const dx = points[k * 3] - x;
+      const dy = points[k * 3 + 1] - y;
       best = Math.min(best, dx * dx + dy * dy);
     }
   }
