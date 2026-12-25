@@ -149,14 +149,14 @@ export function createClouds(island: Island, season: SeasonState, scene: Scene):
   material.disableDepthWrite = true;
   material.onBindObservable.add(() => {
     const m = scene.getViewMatrix().m;
-    const { dry, flood, risk, landing } = season;
+    const { dry, flood, risk, landing, soil } = season;
     material.getEffect()
       .setVector3('eye', scene.activeCamera!.globalPosition)
       .setFloat3('right', m[0], m[4], m[8])
       .setFloat3('up', m[1], m[5], m[9])
       .setFloat('time', (performance.now() / 1000) % 3600)
       // Con una capa de datos encendida, el cielo se despeja.
-      .setFloat3('weather', 0.6 - 0.35 * dry + 0.6 * flood, flood, 1 - 0.9 * Math.max(risk, landing));
+      .setFloat3('weather', 0.6 - 0.35 * dry + 0.6 * flood, flood, 1 - 0.9 * Math.max(risk, landing, soil));
   });
   mesh.material = material;
   mesh.isPickable = false;

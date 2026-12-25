@@ -54,7 +54,7 @@ Se calculan al generar la isla (`src/gen/seasons.ts`), así que el juego puede u
 - **Forma de los ríos** (`shapeRivers` en `src/gen/hydrology.ts`): meandros en el llano, anchos variables, nacimientos finos y afluentes que entran a favor de la corriente. El agua fluye río abajo, con el fondo visible en la orilla, piedras en los rápidos y espuma al pie de los saltos y en las confluencias. En las orillas mansas crecen taro y juncos, y los árboles se juntan junto a los cauces, también en los torrentes de la zona seca.
 - **Régimen de los ríos**: cada tramo es permanente o torrente según el agua que su cuenca aporta sin lluvias. Un mismo río puede secarse al cruzar la zona árida.
 - **Riesgo de inundación**: altura de cada celda sobre el cauce al que desagua, comparada con lo que sube ese río en una crecida. Distingue lo que se inunda cada año, lo que solo se inunda en crecidas excepcionales y lo que está a salvo.
-- **Suelo** (`src/gen/soil.ts`): lo buena que es cada celda para cultivar. Cuentan la lluvia, la lava antigua, la ceniza que el alisio lleva hacia el este, el limo de las crecidas, la pendiente y el frío. La lava reciente es estéril. Se consulta con un clic en el terreno.
+- **Suelo** (`src/gen/soil.ts`): lo buena que es cada celda para cultivar. Cuentan la lluvia, la lava antigua, la ceniza que el alisio lleva hacia el este, el limo de las crecidas, la pendiente y el frío. La lava reciente es estéril. Se consulta con un clic en el terreno o con la capa «Calidad del suelo», que encoge los árboles para que se vea lo que hay debajo.
 
 Cambiar de estación no regenera nada: el material del suelo interpola entre estados.
 

@@ -74,7 +74,6 @@ El simulador de la isla (`src/gen`): datos deterministas y con tests. No sabe na
 - Suelo fértil tras la crecida **[P]**.
 - **[A]** Erupciones: en las islas con volcán activo hay una pequeña probabilidad de que entre en erupción y cubra parte de la isla. Los tipos de isla y el suelo volcánico ya están hechos; ver el [README](../README.md).
   - **[P]** Avisa antes, baja por los valles, arruina la cosecha cercana y años después mejora el suelo. Necesita turnos y cultivos.
-- **[P]** Capa con botón que pinte la calidad del suelo.
 - Erosión por tala, años secos, ciclones y volcán (tabla de arriba).
 - Vida: marisco en bajamar, peces en la laguna **[P]**.
 
@@ -83,7 +82,7 @@ El simulador de la isla (`src/gen`): datos deterministas y con tests. No sabe na
 Lo que se ve y se toca (`src/scene`, interfaz): gráficos, cámara, movimiento, móvil, sonido.
 
 - **[A]** Capas como Google Maps: de lejos, lo general; al acercarse, cada vez más detalle.
-- **[OK]** Cada altura responde a una pregunta del jugador. Es una idea inicial: puede cambiar cuando se pruebe. No está empezada.
+- **[OK]** Cada altura responde a una pregunta del jugador. Es una idea inicial: puede cambiar cuando se pruebe. De los botones ya está la calidad del suelo; lo que cambia con el zoom no está empezado.
 
   | Altura | Pregunta | Qué se vería |
   |---|---|---|
@@ -92,7 +91,7 @@ Lo que se ve y se toca (`src/scene`, interfaz): gráficos, cámara, movimiento, 
   | Un valle | ¿Qué hay aquí? | El paisaje; más adelante, peces y tu gente |
 
   - **Con el zoom**, solo rótulos y líneas finas: el terreno nunca se colorea solo.
-  - **Con botones**, las capas que pintan el mapa: biomas, lluvia, cuencas y las dos que ya existen (desembarcos y zonas inundables).
+  - **Con botones**, las capas que pintan el mapa: biomas, lluvia, cuencas y las que ya existen (calidad del suelo, desembarcos y zonas inundables).
   - Con la niebla de la partida, las capas solo muestran lo explorado.
 - Animación de la canoa y las personas; sonido **[P]**.
 - Avisos conocidos: los nombres de cumbres pueden pisar el título; los ríos terminan antes del mar en bajamar.

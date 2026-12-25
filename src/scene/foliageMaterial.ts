@@ -7,6 +7,7 @@ import type { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { SeasonState } from './groundMaterial';
 import type { Scene } from '@babylonjs/core/scene';
 import { createRng } from '../gen/random';
 import { detailTexture } from './groundMaterial';
@@ -38,7 +39,7 @@ export const FAR_NORMAL = 'farNormal';
 export const FAR_COLOR = 'farColor';
 
 class FoliagePlugin extends MaterialPluginBase {
-  constructor(material: Material, private readonly noise: RawTexture, private readonly leaves: DynamicTexture) {
+  constructor(material: Material, private readonly season: SeasonState, private readonly noise: RawTexture, private readonly leaves: DynamicTexture) {
     super(material, 'Foliage', 200, { FOLIAGE: true }, false);
     this._pluginManager._addPlugin(this);
     this._enable(true);
@@ -58,12 +59,14 @@ class FoliagePlugin extends MaterialPluginBase {
   }
   override getUniforms() {
     return {
-      ubo: [{ name: 'windTime', size: 1, type: 'float' }, { name: 'plantEye', size: 3, type: 'vec3' }],
-      vertex: 'uniform float windTime; uniform vec3 plantEye;',
+      ubo: [{ name: 'windTime', size: 1, type: 'float' }, { name: 'plantEye', size: 3, type: 'vec3' }, { name: 'plantGrowth', size: 1, type: 'float' }],
+      vertex: 'uniform float windTime; uniform vec3 plantEye; uniform float plantGrowth;',
     };
   }
   override bindForSubMesh(uniforms: UniformBuffer, scene: Scene): void {
     uniforms.updateVector3('plantEye', scene.activeCamera!.globalPosition);
+    // La capa de suelo encoge las plantas: lo que se quiere ver está debajo.
+    uniforms.updateFloat('plantGrowth', 1 - 0.72 * this.season.soil);
     uniforms.updateFloat('windTime', (performance.now() / 1000) % 3600);
     uniforms.setTexture('leafNoise', this.noise);
     uniforms.setTexture('leafSprig', this.leaves);
@@ -106,6 +109,7 @@ class FoliagePlugin extends MaterialPluginBase {
           normalUpdated = normalize(mix(normalUpdated, farNormal, away));
           colorUpdated.rgb = mix(colorUpdated.rgb, farColor, away);
         }
+        if (color.a < 1.5) positionUpdated *= plantGrowth;
         #endif`,
         CUSTOM_VERTEX_UPDATE_WORLDPOS: `
         vPart = color.a;
@@ -216,11 +220,11 @@ function sprigTexture(scene: Scene): DynamicTexture {
   return texture;
 }
 
-export function createFoliageMaterial(scene: Scene): StandardMaterial {
+export function createFoliageMaterial(season: SeasonState, scene: Scene): StandardMaterial {
   const material = new StandardMaterial('trees', scene);
   material.specularColor = Color3.Black();
   // Las láminas de hojas se ven por los dos lados.
   material.backFaceCulling = false;
-  new FoliagePlugin(material, detailTexture(scene), sprigTexture(scene));
+  new FoliagePlugin(material, season, detailTexture(scene), sprigTexture(scene));
   return material;
 }
