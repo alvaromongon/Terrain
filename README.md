@@ -55,8 +55,8 @@ Se calculan al generar la isla (`src/gen/seasons.ts`), así que el juego puede u
 - **Régimen de los ríos**: cada tramo es permanente o torrente según el agua que su cuenca aporta sin lluvias. Un mismo río puede secarse al cruzar la zona árida.
 - **Riesgo de inundación**: altura de cada celda sobre el cauce al que desagua, comparada con lo que sube ese río en una crecida. Distingue lo que se inunda cada año, lo que solo se inunda en crecidas excepcionales y lo que está a salvo.
 - **Suelo** (`src/gen/soil.ts`): lo buena que es cada celda para cultivar. Cuentan la lluvia, la lava antigua, la ceniza que el alisio lleva hacia el este, el limo de las crecidas, la pendiente y el frío. La lava reciente es estéril. Se consulta con un clic en el terreno o con la capa «Calidad del suelo», que encoge los árboles para que se vea lo que hay debajo.
-- **Comarcas** (`src/gen/regions.ts`): la isla se divide por sus divisorias de aguas en cuencas, y las cuencas vecinas se agrupan en unas pocas comarcas con nombre, húmedas o secas.
-- **Rótulos por altura** (`src/scene/levels.ts`): de lejos, comarcas y viento; a media altura, cuencas, ríos, cumbres, calas y el borde de lo que se inunda cada año; de cerca, solo el paisaje y los nombres próximos. Son rótulos y líneas: el terreno solo se colorea con los botones.
+- **Cuencas** (`src/gen/basins.ts`): la isla se divide por sus divisorias de aguas. Cada cuenca se llama como su río principal y se describe por los biomas que más ocupan.
+- **Rótulos por altura** (`src/scene/levels.ts`): de lejos, cuencas con lo que hay en ellas y viento; a media altura, ríos, cumbres, calas y el borde de lo que se inunda cada año; de cerca, solo el paisaje y los nombres próximos. Son rótulos y líneas: el terreno solo se colorea con los botones.
 
 Cambiar de estación no regenera nada: el material del suelo interpola entre estados.
 

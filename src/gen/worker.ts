@@ -58,7 +58,6 @@ self.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
       island.flood.buffer,
       island.fertility.buffer,
       island.basin.buffer,
-      island.region.buffer,
       island.reef.buffer,
       island.swell.buffer,
       island.landing.buffer,

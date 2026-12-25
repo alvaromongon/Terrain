@@ -73,8 +73,8 @@ button:disabled { opacity: .55; cursor: default; }
 }
 .label.on { opacity: 1; }
 .label small { display: block; font: 12px/1.2 system-ui, sans-serif; }
-.label.region { font-size: 20px; letter-spacing: .06em; }
-.label.region small { letter-spacing: 0; font-size: 13px; }
+.label.basin { font-size: 17px; }
+.label.basin small { font-size: 13px; }
 .label.cove { color: #ffe9b8; font-size: 14px; }
 .label.wind { color: #d3f0f7; font: 14px/1.2 system-ui, sans-serif; }
 .label.wind i { display: block; width: 46px; height: 14px; margin: 0 auto 6px; background: currentColor; clip-path: polygon(0 40%, 70% 40%, 70% 0, 100% 50%, 70% 100%, 70% 60%, 0 60%); }

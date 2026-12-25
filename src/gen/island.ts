@@ -2,12 +2,12 @@ import { BIOMES, Biome, classify, type RainBands } from './biomes';
 import { accumulate, buildRiverField, computeDrainage, erode, RIVER_CURRENT_SCALE, riverDistance, shapeRivers, traceRivers, type River, type RiverField } from './hydrology';
 import { buildSeaFloor, findLandings } from './sea';
 import { floodRisk, markPermanent } from './seasons';
-import { findRegions, type Regions } from './regions';
+import { findBasins, type Basins } from './basins';
 import { soilFertility } from './soil';
 import { ashAt, carveCrater, coneHeight, oldLavaAt, placeVolcanoes, shieldUplift, volcanismOf, type Volcanism, type Volcano } from './volcanoes';
 import { createNoise, createRng, fbm, hash2, unitVector } from './random';
 
-export interface Island extends Regions {
+export interface Island extends Basins {
   seed: number;
   /** Lado de la malla, en celdas. y = 0 es el norte. */
   size: number;
@@ -83,14 +83,14 @@ export function generateIsland(seed: number, size = 512): Island {
   shapeRivers(rivers, height, size, seed);
   const flood = floodRisk(height, flow, rivers, net, size);
   const fertility = soilFertility({ height, rain, bands, biome, flood, volcanoes }, size);
-  const regions = findRegions(rain, bands, net, size);
+  const basins = findBasins(biome, net, size);
   const { reef, swell } = buildSeaFloor(seed, height, flow, rivers, size);
   const landing = findLandings({ height, size });
   const { distance: riverField, current: riverCurrent } = buildRiverField(rivers, size);
   const trees = plantTrees(seed, height, biome, { distance: riverField, current: riverCurrent }, size);
   const colorSize = size * 2;
   const color = paintGround(seed, height, rain, reef, volcanoes, bands, size, colorSize);
-  return { seed, size, height, volcanism: volcanismOf(seed), volcanoes, rain, biome, flow, receiver: net.receiver, rivers, riverField, riverCurrent, flood, fertility, ...regions, reef, swell, landing, trees, color, colorSize };
+  return { seed, size, height, volcanism: volcanismOf(seed), volcanoes, rain, biome, flow, receiver: net.receiver, rivers, riverField, riverCurrent, flood, fertility, ...basins, reef, swell, landing, trees, color, colorSize };
 }
 
 function buildHeight(seed: number, size: number): { height: Float32Array; volcanoes: Volcano[] } {

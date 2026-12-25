@@ -6,27 +6,28 @@ import { broadParts, traceOutlines } from '../src/scene/outlines';
 const SIZE = 256;
 const islands = [1, 2, 3, 42, 123456].map((seed) => generateIsland(seed, SIZE));
 
-describe('comarcas', () => {
-  it.each(islands)('semilla $seed: pocas, grandes y con el rótulo dentro', ({ regions, region, height }) => {
-    expect(regions.length).toBeGreaterThanOrEqual(2);
-    expect(regions.length).toBeLessThanOrEqual(10);
-    regions.forEach(({ cell, share }, k) => {
-      expect(region[cell]).toBe(k + 1);
-      expect(share).toBeGreaterThan(0.02);
+describe('cuencas', () => {
+  it.each(islands)('semilla $seed: con el rótulo dentro y sin contar el mar', ({ basins, basin, height }) => {
+    expect(basins.length).toBeGreaterThan(5);
+    basins.forEach(({ cell, share }, k) => {
+      expect(basin[cell]).toBe(k + 1);
+      expect(share).toBeGreaterThan(0.015);
     });
-    region.forEach((r, i) => height[i] <= 0 && expect(r).toBe(0));
+    basin.forEach((b, i) => height[i] <= 0 && expect(b).toBe(0));
   });
 
-  it.each(islands)('semilla $seed: el agua nunca cambia de cuenca, ni una cuenca de comarca', ({ basin, region, basinRegion, receiver, height }) => {
+  it.each(islands)('semilla $seed: el agua nunca cambia de cuenca', ({ basin, receiver, height }) => {
     for (let i = 0; i < basin.length; i++) {
-      if (height[i] <= 0) continue;
-      if (height[receiver[i]] > 0) expect(basin[receiver[i]]).toBe(basin[i]);
-      expect(region[i]).toBe(basinRegion[basin[i]]);
+      if (height[i] > 0 && height[receiver[i]] > 0) expect(basin[receiver[i]]).toBe(basin[i]);
     }
   });
 
-  it('toda isla tiene un lado húmedo o uno seco que elegir', () => {
-    for (const { regions } of islands) expect(new Set(regions.map((r) => r.climate)).size).toBeGreaterThan(1);
+  it.each(islands)('semilla $seed: dice el bioma que más hay', ({ basins, basin, biome }) => {
+    basins.forEach(({ cover }, k) => {
+      const count = new Map<number, number>();
+      basin.forEach((b, i) => b === k + 1 && count.set(biome[i], (count.get(biome[i]) ?? 0) + 1));
+      expect(count.get(cover[0])).toBe(Math.max(...count.values()));
+    });
   });
 });
 
@@ -65,10 +66,10 @@ describe('líneas del mapa', () => {
 });
 
 describe('altura del mapa', () => {
-  it('de lejos la isla, después la comarca y de cerca nada', () => {
-    expect(levelsAt(220)).toEqual({ island: 1, district: 0 });
-    expect(levelsAt(70)).toEqual({ island: 0, district: 1 });
-    expect(levelsAt(15)).toEqual({ island: 0, district: 0 });
+  it('de lejos la isla, después una cuenca y de cerca nada', () => {
+    expect(levelsAt(220)).toEqual({ island: 1, basin: 0 });
+    expect(levelsAt(70)).toEqual({ island: 0, basin: 1 });
+    expect(levelsAt(15)).toEqual({ island: 0, basin: 0 });
   });
 
   it('en vertical, la vista de partida también es la de la isla entera', () => {

@@ -1,9 +1,9 @@
-/** Qué se rotula a cada altura: de lejos la isla entera, después la comarca y de cerca el paisaje. */
+/** Qué se rotula a cada altura: de lejos la isla entera, después una cuenca y de cerca el paisaje. */
 export interface Levels {
-  /** Nombres y lindes de las comarcas, y el viento. */
+  /** Nombre de las cuencas y lo que hay en ellas, y el viento. */
   island: number;
-  /** Cuencas, ríos, cumbres, vegas y calas. */
-  district: number;
+  /** Ríos, cumbres, vegas y calas. */
+  basin: number;
 }
 
 const ISLAND = 125;
@@ -18,7 +18,7 @@ const ramp = (from: number, to: number, v: number) => {
 
 export function levelsAt(reach: number): Levels {
   const island = ramp(ISLAND * (1 - BLEND), ISLAND * (1 + BLEND), reach);
-  return { island, district: (1 - island) * ramp(VALLEY * (1 - BLEND), VALLEY * (1 + BLEND), reach) };
+  return { island, basin: (1 - island) * ramp(VALLEY * (1 - BLEND), VALLEY * (1 + BLEND), reach) };
 }
 
 /** Distancia que cuenta para el nivel: en una pantalla vertical hay que alejarse más para ver lo mismo. */

@@ -1,36 +1,29 @@
-import type { RainBands } from './biomes';
+import { Biome } from './biomes';
 import type { Drainage } from './hydrology';
 
-export type Climate = 'wet' | 'mild' | 'dry';
-
-/** Comarca: varias cuencas vecinas con nombre propio. */
-export interface Region {
+/** Cuenca: todo el terreno cuya agua acaba en el mismo sitio. */
+export interface Basin {
   /** Celda donde rotularla. */
   cell: number;
   /** Parte de la isla que ocupa, 0..1. */
   share: number;
-  climate: Climate;
+  /** Lo que más hay en ella: uno o dos biomas, de más a menos. */
+  cover: Biome[];
 }
 
-export interface Regions {
-  /** Cuenca de cada celda, desde 1; 0 en el mar y en los islotes. */
+export interface Basins {
+  /** Cuenca de cada celda, desde 1; 0 en el mar y en los islotes. La número k está en `basins[k - 1]`. */
   basin: Uint8Array;
-  /** Comarca de cada celda, desde 1; la número k está en `regions[k - 1]`. */
-  region: Uint8Array;
-  regions: Region[];
-  /** Comarca a la que pertenece cada cuenca, por número de cuenca. */
-  basinRegion: number[];
+  basins: Basin[];
 }
 
-/** Tamaño mínimo, en parte de la isla: lo menor se une a la vecina con la que comparte más linde. */
+/** Tamaño mínimo, en parte de la isla: las franjas de costa menores se unen a la cuenca vecina. */
 const MIN_BASIN = 0.02;
-const MIN_REGION = 0.1;
+/** Parte de la cuenca que debe ocupar un segundo bioma para nombrarlo. */
+const NOTABLE = 0.25;
 
-/**
- * Divide la isla por sus divisorias de aguas. Las comarcas son uniones de cuencas, así que sus
- * lindes van siempre por las crestas y nunca parten un valle.
- */
-export function findRegions(rain: Float32Array, bands: RainBands, net: Drainage, n: number): Regions {
+/** Divide la isla por sus divisorias de aguas. */
+export function findBasins(biome: Uint8Array, net: Drainage, n: number): Basins {
   // Cada celda pertenece a la desembocadura en la que acaba su agua.
   const outlet = new Int32Array(n * n).fill(-1);
   for (let k = net.seaCount; k < net.order.length; k++) {
@@ -39,14 +32,8 @@ export function findRegions(rain: Float32Array, bands: RainBands, net: Drainage,
     outlet[i] = outlet[down] < 0 ? i : outlet[down];
   }
   const land = net.order.length - net.seaCount;
-  const basins = merge(outlet, n, land * MIN_BASIN);
-  const areas = merge(basins, n, land * MIN_REGION);
-  const basin = number(basins, land * MIN_BASIN);
-  const region = number(areas, land * MIN_BASIN);
-  const basinRegion: number[] = [0];
-  basin.forEach((b, i) => (basinRegion[b] = region[i]));
-  basinRegion[0] = 0;
-  return { basin, region, basinRegion, regions: describe(region, rain, bands, land, n) };
+  const basin = number(merge(outlet, n, land * MIN_BASIN), land * MIN_BASIN);
+  return { basin, basins: describe(basin, biome, land, n) };
 }
 
 /** Une cada zona menor que `min` a su vecina de linde más larga, empezando por las más pequeñas. */
@@ -113,29 +100,27 @@ function number(zone: Int32Array, min: number): Uint8Array {
   return Uint8Array.from(zone, (z) => (z < 0 ? 0 : id[z]));
 }
 
-function describe(region: Uint8Array, rain: Float32Array, bands: RainBands, land: number, n: number): Region[] {
-  const sums = Array.from({ length: region.reduce((a, b) => Math.max(a, b), 0) }, () => ({ cells: 0, x: 0, y: 0, wet: 0, dry: 0 }));
-  region.forEach((r, i) => {
-    if (r === 0) return;
-    const s = sums[r - 1];
+function describe(basin: Uint8Array, biome: Uint8Array, land: number, n: number): Basin[] {
+  const sums = Array.from({ length: basin.reduce((a, b) => Math.max(a, b), 0) }, () => ({ cells: 0, x: 0, y: 0, biomes: new Array<number>(Biome.Lava + 1).fill(0) }));
+  basin.forEach((b, i) => {
+    if (b === 0) return;
+    const s = sums[b - 1];
     s.cells++;
     s.x += i % n;
     s.y += (i / n) | 0;
-    if (rain[i] >= bands.wet) s.wet++;
-    if (rain[i] < bands.dry) s.dry++;
+    s.biomes[biome[i]]++;
   });
-  // Rótulo en el centro o, si la comarca es curva y el centro cae fuera, en lo más cercano.
+  // Rótulo en el centro o, si la cuenca es curva y el centro cae fuera, en lo más cercano.
   const cell = sums.map(() => -1);
   const nearest = sums.map(() => Infinity);
-  region.forEach((r, i) => {
-    if (r === 0) return;
-    const s = sums[r - 1];
+  basin.forEach((b, i) => {
+    if (b === 0) return;
+    const s = sums[b - 1];
     const [dx, dy] = [(i % n) - s.x / s.cells, ((i / n) | 0) - s.y / s.cells];
-    if (dx * dx + dy * dy < nearest[r - 1]) [nearest[r - 1], cell[r - 1]] = [dx * dx + dy * dy, i];
+    if (dx * dx + dy * dy < nearest[b - 1]) [nearest[b - 1], cell[b - 1]] = [dx * dx + dy * dy, i];
   });
-  return sums.map(({ cells, wet, dry }, k) => ({
-    cell: cell[k],
-    share: cells / land,
-    climate: wet > cells * 0.4 ? 'wet' : dry > cells * 0.6 ? 'dry' : 'mild',
-  }));
+  return sums.map(({ cells, biomes }, k) => {
+    const [first, second] = biomes.map((_, b) => b).sort((a, b) => biomes[b] - biomes[a] || a - b);
+    return { cell: cell[k], share: cells / land, cover: biomes[second] > cells * NOTABLE ? [first, second] : [first] };
+  });
 }
