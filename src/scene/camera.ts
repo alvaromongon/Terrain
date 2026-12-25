@@ -4,6 +4,7 @@ import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
 import type { Island } from '../gen/island';
 import { classify, effectiveTurn, pair, turn, type Pair, type Point } from './gestures';
+import { levelsAt, reachOf, type Levels } from './levels';
 import { eyeOf, NORTH, turnAround, zoomAt, type Orbit, type Vec } from './orbit';
 import { surfaceAt, toWorldX, toWorldZ, WORLD } from './space';
 
@@ -121,6 +122,11 @@ export class MapCamera {
   /** Cuánto está girado el mapa: 0 con el norte arriba. */
   get heading(): number {
     return turn(NORTH, this.camera.alpha);
+  }
+
+  /** A qué altura se está mirando el mapa. */
+  get levels(): Levels {
+    return levelsAt(reachOf(this.camera.radius, this.camera.getEngine().getAspectRatio(this.camera)));
   }
 
   /**

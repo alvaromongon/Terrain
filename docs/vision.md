@@ -82,14 +82,15 @@ El simulador de la isla (`src/gen`): datos deterministas y con tests. No sabe na
 Lo que se ve y se toca (`src/scene`, interfaz): gráficos, cámara, movimiento, móvil, sonido.
 
 - **[A]** Capas como Google Maps: de lejos, lo general; al acercarse, cada vez más detalle.
-- **[OK]** Cada altura responde a una pregunta del jugador. Es una idea inicial: puede cambiar cuando se pruebe. De los botones ya está la calidad del suelo; lo que cambia con el zoom no está empezado.
+- **[OK]** Cada altura responde a una pregunta del jugador. Es una idea inicial: puede cambiar cuando se pruebe. Ya está lo que cambia con el zoom y, de los botones, la calidad del suelo; faltan biomas, lluvia y cuencas.
 
   | Altura | Pregunta | Qué se vería |
   |---|---|---|
-  | Isla entera | ¿Qué lado me conviene? | Nombres de las regiones, zonas húmedas y secas, viento |
-  | Una comarca | ¿Dónde me instalo? | Cuencas, agua que no se seca, zonas inundables, desembarcos |
+  | Isla entera | ¿Qué lado me conviene? | Cuencas y qué hay en ellas, viento |
+  | Una cuenca | ¿Dónde me instalo? | Agua que no se seca, zonas inundables, desembarcos |
   | Un valle | ¿Qué hay aquí? | El paisaje; más adelante, peces y tu gente |
 
+  - **[OK]** Solo conceptos naturales: por ahora se simula el ecosistema de una isla. Nada de regiones, territorios ni otras divisiones políticas.
   - **Con el zoom**, solo rótulos y líneas finas: el terreno nunca se colorea solo.
   - **Con botones**, las capas que pintan el mapa: biomas, lluvia, cuencas y las que ya existen (calidad del suelo, desembarcos y zonas inundables).
   - Con la niebla de la partida, las capas solo muestran lo explorado.
