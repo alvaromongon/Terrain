@@ -17,6 +17,7 @@ import { Terrain, type ChunkRequester } from './terrain';
 import { Vegetation } from './vegetation';
 import { createClouds } from './clouds';
 import { createShoreMaps } from './shore';
+import { createMapLines } from './mapLines';
 import { createSmoke } from './smoke';
 import { createSky, createWater } from './water';
 
@@ -34,6 +35,7 @@ export class IslandView {
   private vegetation: Vegetation | null = null;
   private water: Mesh | null = null;
   private smoke: Mesh | null = null;
+  private lines: Mesh | null = null;
   private clouds: Mesh | null = null;
   /** Lo que se ve ahora y a dónde se dirige: las estaciones cambian poco a poco. */
   private readonly season: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0, soil: 0 };
@@ -64,7 +66,7 @@ export class IslandView {
     createSky(this.scene, this.sun);
 
     this.camera = new MapCamera(this.scene, canvas, () => this.island, (px, py) => this.pick(px, py));
-    this.labels = new Labels(labels, this.scene, this.camera.camera);
+    this.labels = new Labels(labels, this.scene, this.camera);
     this.scene.onBeforeRenderObservable.add(() => {
       this.advanceSeason(this.engine.getDeltaTime() / 1000);
       const eye = this.camera.camera.globalPosition;
@@ -88,6 +90,7 @@ export class IslandView {
     this.vegetation?.dispose();
     this.water?.dispose(false, true);
     this.smoke?.dispose(false, true);
+    this.lines?.dispose(false, true);
     this.clouds?.dispose(false, true);
     this.island = island;
     this.camera.reset();
@@ -96,6 +99,7 @@ export class IslandView {
     this.vegetation = new Vegetation(island, this.season, this.scene);
     this.water = createWater(island, this.season, shore, this.scene, this.sun);
     this.smoke = createSmoke(island, this.scene);
+    this.lines = createMapLines(island, () => this.camera.levels, this.scene);
     this.clouds = createClouds(island, this.season, this.scene);
     this.labels.show(island);
   }

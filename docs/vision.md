@@ -82,7 +82,7 @@ El simulador de la isla (`src/gen`): datos deterministas y con tests. No sabe na
 Lo que se ve y se toca (`src/scene`, interfaz): gráficos, cámara, movimiento, móvil, sonido.
 
 - **[A]** Capas como Google Maps: de lejos, lo general; al acercarse, cada vez más detalle.
-- **[OK]** Cada altura responde a una pregunta del jugador. Es una idea inicial: puede cambiar cuando se pruebe. De los botones ya está la calidad del suelo; lo que cambia con el zoom no está empezado.
+- **[OK]** Cada altura responde a una pregunta del jugador. Es una idea inicial: puede cambiar cuando se pruebe. Ya está lo que cambia con el zoom y, de los botones, la calidad del suelo; faltan biomas, lluvia y cuencas.
 
   | Altura | Pregunta | Qué se vería |
   |---|---|---|
