@@ -15,7 +15,8 @@ import { AdaptiveResolution } from './quality';
 import { Labels } from './labels';
 import { Terrain, type ChunkRequester } from './terrain';
 import { Vegetation } from './vegetation';
-import { ECO_SCALE, type LifeState } from '../gen/ecosystem';
+import { DRY_BED, streamLeft } from '../gen/explain';
+import type { LifeState } from '../gen/ecosystem';
 import { LifeMap } from './lifeMap';
 import { createClouds } from './clouds';
 import { createShoreMaps } from './shore';
@@ -100,10 +101,10 @@ export class IslandView {
     this.camera.reset();
     const shore = createShoreMaps(island, this.scene);
     // La textura la libera el material del suelo, como las demás.
-    this.life = new LifeMap(island.size / ECO_SCALE, this.scene);
-    this.terrain = new Terrain(island, chunks, this.season, shore, this.life.texture, this.scene, request);
-    this.vegetation = new Vegetation(island, this.season, this.life.texture, this.scene);
-    this.water = createWater(island, this.season, shore, this.scene, this.sun);
+    this.life = new LifeMap(island, this.scene);
+    this.terrain = new Terrain(island, chunks, this.season, shore, this.life, this.scene, request);
+    this.vegetation = new Vegetation(island, this.season, this.life.land, this.scene);
+    this.water = createWater(island, this.season, shore, this.life.water, this.scene, this.sun);
     this.smoke = createSmoke(island, this.scene);
     this.lines = createMapLines(island, () => this.camera.levels, this.scene);
     this.clouds = createClouds(island, this.season, this.scene);
@@ -112,7 +113,9 @@ export class IslandView {
 
   /** Enseña cómo está el ecosistema; el primero que llega es la referencia. */
   setLife(state: LifeState): void {
-    this.life?.set(state);
+    if (!this.life) return;
+    const before = this.life.set(state);
+    this.labels.setRivers((cell) => streamLeft(before, state, cell) >= DRY_BED);
   }
 
   setSeason(season: Season): void {

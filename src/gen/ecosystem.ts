@@ -1,5 +1,4 @@
 import { Biome, temperature } from './biomes';
-import { computeDrainage, type Drainage } from './hydrology';
 import { PEAK, type Island } from './island';
 import { hash2 } from './random';
 import { FLOOD_RARE, FLOOD_YEARLY } from './seasons';
@@ -9,6 +8,10 @@ import { fineAshAt, oldLavaAt } from './volcanoes';
 export const ECO_SCALE = 2;
 /** Años que se dejan pasar antes de mostrar la isla, para que se asiente. */
 const SETTLING = 150;
+/** Últimos años del asentamiento, de los que sale lo que es normal en la isla. */
+const NORMAL = 30;
+/** Hasta dónde llega el barro desde la costa, en celdas del ecosistema. */
+const COAST = 26;
 
 /** Lo que se le puede hacer a un terreno. */
 export type Disturbance = 'fell' | 'burn';
@@ -26,17 +29,31 @@ export interface Year {
   soil: number;
   /** Suelo que ha llegado al mar. */
   silt: number;
+  /** Coral vivo. */
+  coral: number;
 }
 
-/** Lo que se cuenta fuera del simulador; todo por celda. */
+/** Lo que se cuenta fuera del simulador, por celda del ecosistema salvo que se diga otra cosa. */
 export interface LifeState {
   forest: Float32Array<ArrayBuffer>;
   grass: Float32Array<ArrayBuffer>;
   soil: Float32Array<ArrayBuffer>;
+  /** Agua en la estación seca, por celda de la malla base. */
   stream: Float32Array<ArrayBuffer>;
+  /** Barro que arrastra el agua, por celda de la malla base. */
+  silt: Float32Array<ArrayBuffer>;
+  /** Barro en el mar. */
+  mud: Float32Array<ArrayBuffer>;
+  /** Coral vivo, de 0 a 1; donde nunca lo hubo, 1. */
+  coral: Float32Array<ArrayBuffer>;
   /** 1 recién quemado; se borra en unos pocos años. */
   scorch: Float32Array<ArrayBuffer>;
 }
+
+/** Barro de más, sobre el habitual, con el que no sobrevive el coral. */
+const MUD_LETHAL = 0.03;
+/** Barro habitual con el que nunca llega a haber coral: el de las desembocaduras. */
+const MUD_USUAL = 0.02;
 
 const BARREN: ReadonlySet<number> = new Set([Biome.Ocean, Biome.Beach, Biome.Snow, Biome.Lava]);
 const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v - from) / (to - from)));
@@ -49,6 +66,7 @@ const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v
  * - Donde el suelo está desnudo, la lluvia que escurre lo arrastra ladera abajo hasta el mar.
  * - El suelo guarda la humedad de la que viven las plantas, y el bosque crea suelo.
  * - El bosque avanza desde donde ya lo hay; el pasto ocupa enseguida lo que queda libre.
+ * - El barro que llega al mar enturbia la laguna y ahoga el coral, que tarda décadas en volver.
  * - El pasto seco arde y se lleva por delante los árboles jóvenes; el bosque húmedo casi no arde.
  *
  * Mismo resultado en cualquier navegador: solo usa `+ - * /`, `Math.sqrt` y azar con semilla.
@@ -61,14 +79,35 @@ export class Ecosystem {
   readonly soil: Float32Array;
   readonly forest: Float32Array;
   readonly grass: Float32Array;
-  /** Agua que lleva cada celda en la estación seca, con todo lo que le llega de arriba. */
+  /** Agua que lleva cada celda de la malla base en la estación seca, con todo lo que le llega de arriba. */
   readonly stream: Float32Array;
-  /** Suelo que arrastra el agua que pasa por cada celda. */
+  /** Suelo que arrastra el agua que pasa por cada celda de la malla base. */
   readonly silt: Float32Array;
+  readonly mud: Float32Array;
+  readonly coral: Float32Array;
+  /** Lo habitual en la isla: contra eso se mide lo que cambia. */
+  private readonly normal: { stream: Float32Array; silt: Float32Array; mud: Float32Array };
+  /** Agua que guarda el subsuelo y suelta poco a poco. */
+  private readonly aquifer: Float32Array;
+  /** Suelo arrastrado este año en cada celda. */
+  private readonly washed: Float32Array;
+  /** Suelo arrancado que sigue en barrancos y cauces: tarda años en salir al mar. */
+  private readonly loose: Float32Array;
   readonly scorch: Float32Array;
   /** Celdas donde puede vivir algo, para no recorrer el mar. */
   private readonly living: Int32Array;
-  private readonly net: Drainage;
+  /** Toda la tierra, también la nieve y la lava: ahí no crece nada, pero llueve. */
+  private readonly land: Int32Array;
+  /** Red de ríos de la malla base, de las cumbres al mar: es la misma que se dibuja. */
+  private readonly receiver: Int32Array;
+  private readonly downhill: Int32Array;
+  /** Mar cercano a la costa, y dónde hay coral. */
+  private readonly shallows: Int32Array;
+  private reefs: Int32Array;
+  /** Última celda de tierra de cada desembocadura, y celda de mar donde suelta el barro. */
+  private readonly lastCells: Int32Array;
+  private readonly mouths: Int32Array;
+  private readonly swell: Float32Array;
   private readonly seed: number;
   private readonly rain: Float32Array;
   private readonly slope: Float32Array;
@@ -88,8 +127,15 @@ export class Ecosystem {
     this.soil = field();
     this.forest = field();
     this.grass = field();
-    this.stream = field();
-    this.silt = field();
+    this.stream = new Float32Array(n * n);
+    this.silt = new Float32Array(n * n);
+    this.mud = field();
+    this.coral = field().fill(1);
+    this.normal = { stream: new Float32Array(n * n), silt: new Float32Array(n * n), mud: field() };
+    this.aquifer = field();
+    this.washed = field();
+    this.loose = field();
+    this.swell = field();
     this.scorch = field();
     this.rain = field();
     this.slope = field();
@@ -101,18 +147,28 @@ export class Ecosystem {
 
     const height = field();
     const living: number[] = [];
+    const land: number[] = [];
     let mean = 0;
-    let land = 0;
     for (let i = 0; i < m * m; i++) {
       const at = ((i / m) | 0) * ECO_SCALE * n + (i % m) * ECO_SCALE;
       height[i] = island.height[at];
+      this.swell[i] = island.swell[at];
       if (height[i] <= 0) continue;
       this.rain[i] = island.rain[at];
       mean += this.rain[i];
-      land++;
+      land.push(i);
     }
-    mean /= land;
-    this.net = computeDrainage(height, m, island.seed);
+    mean /= land.length;
+    this.land = Int32Array.from(land);
+    this.receiver = island.receiver.slice();
+    this.downhill = downhillOrder(island);
+    this.shallows = nearCoast(height, m);
+    this.lastCells = this.downhill.filter((i) => this.receiver[this.receiver[i]] === this.receiver[i]);
+    this.mouths = this.lastCells.map((i) => {
+      const sea = this.receiver[i];
+      return closest(this.shallows, m, ((sea % n) / ECO_SCALE) | 0, (((sea / n) | 0) / ECO_SCALE) | 0);
+    });
+    this.reefs = this.shallows.filter((i) => island.reef[((i / m) | 0) * ECO_SCALE * n + (i % m) * ECO_SCALE] > 0.2);
     for (let i = 0; i < m * m; i++) {
       if (height[i] <= 0) continue;
       const at = ((i / m) | 0) * ECO_SCALE * n + (i % m) * ECO_SCALE;
@@ -138,7 +194,22 @@ export class Ecosystem {
   static of(island: Island, settling = SETTLING): () => Ecosystem {
     const ecosystem = new Ecosystem(island);
     return () => {
-      for (let k = 0; k < settling; k++) ecosystem.step();
+      const { normal } = ecosystem;
+      for (let k = 0; k < settling; k++) {
+        // Lo que baja por los ríos solo hace falta para saber qué es normal.
+        ecosystem.step(k >= settling - NORMAL - 5);
+        if (k < settling - NORMAL) continue;
+        for (const name of ['stream', 'silt', 'mud'] as const) {
+          const now = ecosystem[name];
+          for (let i = 0; i < now.length; i++) normal[name][i] += now[i] / NORMAL;
+        }
+      }
+      // Hasta aquí el coral no contaba: el que hay es el que tolera el barro de siempre.
+      ecosystem.reefs = ecosystem.reefs.filter((i) => normal.mud[i] < MUD_USUAL);
+      ecosystem.coral.fill(1);
+      ecosystem.stream.set(normal.stream);
+      ecosystem.silt.set(normal.silt);
+      ecosystem.mud.set(normal.mud);
       ecosystem.year = 0;
       ecosystem.scorch.fill(0);
       return ecosystem;
@@ -146,31 +217,36 @@ export class Ecosystem {
   }
 
   /** Pasa un año. */
-  step(): Year {
+  step(downstream = true): Year {
     this.year++;
     const rain = this.weather();
     this.flowWater(rain);
+    if (downstream) {
+      this.runRivers();
+      this.muddySea();
+    }
     const burnt = this.wildfires();
     this.grow();
-    const { living, forest, grass, soil, silt, net } = this;
-    let [f, g, s, lost] = [0, 0, 0, 0];
+    const { living, forest, grass, soil, washed, coral, reefs } = this;
+    let [f, g, s, lost, alive] = [0, 0, 0, 0, 0];
     for (const i of living) {
       f += forest[i];
       g += grass[i];
       s += soil[i];
     }
-    for (let q = net.seaCount; q < net.order.length; q++) {
-      const i = net.order[q];
-      if (net.receiver[net.receiver[i]] === net.receiver[i]) lost += silt[i];
-    }
+    for (const i of this.land) lost += washed[i];
+    for (const i of reefs) alive += coral[i];
     const count = living.length;
-    return { year: this.year, rain, burnt: burnt / count, forest: f / count, grass: g / count, soil: s / count, silt: lost / count };
+    return { year: this.year, rain, burnt: burnt / count, forest: f / count, grass: g / count, soil: s / count, silt: lost / count, coral: reefs.length ? alive / reefs.length : 1 };
   }
 
   /** Copia del estado, para enseñarlo o compararlo. */
   state(): LifeState {
-    const { forest, grass, soil, stream, scorch } = this;
-    return { forest: forest.slice(), grass: grass.slice(), soil: soil.slice(), stream: stream.slice(), scorch: scorch.slice() } as LifeState;
+    const { forest, grass, soil, scorch, stream, silt, mud, coral } = this;
+    return {
+      forest: forest.slice(), grass: grass.slice(), soil: soil.slice(), scorch: scorch.slice(),
+      stream: stream.slice(), silt: silt.slice(), mud: mud.slice(), coral: coral.slice(),
+    } as LifeState;
   }
 
   /** Tala o quema un círculo; `x`, `y` y `radius` en celdas de la malla base. */
@@ -197,25 +273,50 @@ export class Ecosystem {
 
   /** Reparte la lluvia: lo que se infiltra, lo que escurre y el suelo que se lleva. */
   private flowWater(year: number): void {
-    const { net, rain, soil, forest, grass, slope, damp, moisture, stream, silt } = this;
-    stream.fill(0);
-    silt.fill(0);
-    // De arriba abajo: cada celda recibe todo lo suyo antes de pasarlo.
-    for (let q = net.order.length - 1; q >= net.seaCount; q--) {
-      const i = net.order[q];
+    const { rain, soil, forest, grass, slope, damp, moisture, aquifer, washed } = this;
+    for (const i of this.land) {
       const fallen = rain[i] * year;
       const cover = Math.min(1, forest[i] + 0.55 * grass[i]);
       const soaked = fallen * (0.15 + 0.75 * cover * Math.min(1, soil[i] * 1.6));
       moisture[i] = fallen * (0.35 + 0.65 * Math.min(1, soil[i] * 1.6)) + damp[i];
-      stream[i] += Math.max(0, soaked - 0.3 * forest[i] - 0.15 * grass[i]);
+      aquifer[i] = aquifer[i] * 0.65 + Math.max(0, soaked - 0.3 * forest[i] - 0.15 * grass[i]);
       const bare = 1 - 0.97 * cover;
       // Cuanto menos suelo queda, más abrigado está entre las rocas: nunca se va todo.
-      const washed = Math.min(0.4, 0.4 * (fallen - soaked) * slope[i] * bare * bare) * soil[i] * soil[i];
-      soil[i] -= washed;
-      silt[i] += washed;
-      const down = net.receiver[i];
-      stream[down] += stream[i];
-      silt[down] += silt[i];
+      washed[i] = Math.min(0.4, 0.4 * (fallen - soaked) * slope[i] * bare * bare) * soil[i] * soil[i];
+      soil[i] -= washed[i];
+      this.loose[i] = this.loose[i] * 0.72 + washed[i];
+    }
+  }
+
+  /** Lleva agua y barro aguas abajo por los ríos de la isla: cada celda recibe todo lo suyo antes de pasarlo. */
+  private runRivers(): void {
+    const { size: m, stream, silt, aquifer, loose, receiver, downhill } = this;
+    const n = m * ECO_SCALE;
+    const part = 1 / (ECO_SCALE * ECO_SCALE);
+    stream.fill(0);
+    silt.fill(0);
+    for (const i of downhill) {
+      const at = ((((i / n) | 0) / ECO_SCALE) | 0) * m + (((i % n) / ECO_SCALE) | 0);
+      stream[i] += aquifer[at] * 0.35 * part;
+      silt[i] += loose[at] * 0.28 * part;
+      stream[receiver[i]] += stream[i];
+      silt[receiver[i]] += silt[i];
+    }
+  }
+
+  /** El barro sale por las desembocaduras, se reparte por la costa y ahoga el coral. */
+  private muddySea(): void {
+    const { size: m, shallows, reefs, mud, coral, normal, silt, swell, seeds, mouths } = this;
+    // Mar abierto adentro el oleaje lo limpia; en la laguna se queda.
+    for (const i of shallows) mud[i] *= 0.8 - 0.6 * swell[i];
+    mouths.forEach((sea, k) => (mud[sea] += silt[this.lastCells[k]]));
+    for (let pass = 0; pass < 16; pass++) {
+      for (const i of shallows) seeds[i] = (mud[i] * 2 + mud[i - 1] + mud[i + 1] + mud[i - m] + mud[i + m]) / 6;
+      for (const i of shallows) mud[i] = seeds[i];
+    }
+    for (const i of reefs) {
+      const healthy = 1 - ramp(0, MUD_LETHAL, mud[i] - 2.5 * normal.mud[i]);
+      coral[i] += (healthy - coral[i]) * (healthy < coral[i] ? 0.3 : 0.035);
     }
   }
 
@@ -268,4 +369,55 @@ export class Ecosystem {
       soil[i] += 0.0016 * (1 + 2 * forest[i] + rich[i]) * (1 - depth);
     }
   }
+}
+
+/** Celdas de tierra de la malla base, cada una antes que aquella a la que desagua. */
+function downhillOrder({ receiver }: Island): Int32Array {
+  const pending = new Uint8Array(receiver.length);
+  receiver.forEach((down, i) => down !== i && pending[down]++);
+  const order: number[] = [];
+  receiver.forEach((_, i) => {
+    let at = i;
+    while (pending[at] === 0 && receiver[at] !== at) {
+      order.push(at);
+      // Marcada como hecha: ya no vuelve a empezar por aquí.
+      pending[at] = 255;
+      at = receiver[at];
+      pending[at]--;
+      if (at > i) break;
+    }
+  });
+  return Int32Array.from(order);
+}
+
+/** La celda de `cells` más cercana a un punto. */
+function closest(cells: Int32Array, m: number, x: number, y: number): number {
+  let [best, gap] = [cells[0], Infinity];
+  for (const i of cells) {
+    const [dx, dy] = [(i % m) - x, ((i / m) | 0) - y];
+    if (dx * dx + dy * dy < gap) [best, gap] = [i, dx * dx + dy * dy];
+  }
+  return best;
+}
+
+/** Celdas de mar a poca distancia de la costa, sin tocar el borde del mapa. */
+function nearCoast(height: Float32Array, m: number): Int32Array {
+  const distance = new Uint8Array(m * m);
+  let ring: number[] = [];
+  height.forEach((h, i) => h > 0 && ring.push(i));
+  const found: number[] = [];
+  for (let d = 1; d <= COAST; d++) {
+    const next: number[] = [];
+    for (const i of ring) {
+      for (const j of [i - 1, i + 1, i - m, i + m]) {
+        const [x, y] = [j % m, (j / m) | 0];
+        if (height[j] > 0 || distance[j] || x < 2 || y < 2 || x > m - 3 || y > m - 3) continue;
+        distance[j] = d;
+        next.push(j);
+        found.push(j);
+      }
+    }
+    ring = next;
+  }
+  return Int32Array.from(found);
 }

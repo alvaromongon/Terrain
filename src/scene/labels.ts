@@ -26,6 +26,7 @@ const BASIN: Label['shown'] = ({ basin }) => basin > 0.5;
 /** Montes y ríos siguen nombrados en el valle. */
 const PLACE: Label['shown'] = ({ island }, radius) => island <= 0.5 && radius > NEAREST;
 const ALWAYS: Label['shown'] = (_, radius) => radius > NEAREST;
+const ALL_YEAR = 'agua todo el año';
 /** Parte de la isla desde la que una cuenca se nombra de lejos. */
 const NAMED_BASIN = 0.05;
 
@@ -34,6 +35,8 @@ export class Labels {
   private labels: Label[] = [];
   private island: Island | null = null;
   private next = 0;
+  /** Ríos que no se secan, y la celda donde se rotulan. */
+  private permanent: { label: Label; cell: number }[] = [];
   private wind: { element: HTMLElement; at: Vector3 } | null = null;
 
   constructor(
@@ -50,7 +53,7 @@ export class Labels {
     // El volcán lleva su propio rótulo: las cimas de su cráter no cuentan como otras cumbres.
     const peaks = findPeaks(island, 9).filter((i) => !volcano || Math.hypot((i % n) - vx, ((i / n) | 0) - vy) > volcano.crater * n * 2.5);
     const ranked = [...island.rivers]
-      .map((river) => ({ points: river.points, basin: island.basin[river.cells[0]], torrent: isTorrent(river), weight: river.points.length * river.points[river.points.length - 1] }))
+      .map((river) => ({ points: river.points, cells: river.cells, basin: island.basin[river.cells[0]], torrent: isTorrent(river), weight: river.points.length * river.points[river.points.length - 1] }))
       .sort((a, b) => b.weight - a.weight);
     const rivers = ranked.slice(0, 9);
     // Una cuenca se llama como su río principal, así que ese río también lleva rótulo.
@@ -73,6 +76,7 @@ export class Labels {
       const h = Math.max(0, elevation(island.height[Math.round(gy) * n + Math.round(gx)]));
       return { element, at: new Vector3(toWorldX(gx, n), h + lift, toWorldZ(gy, n)), shown, visible: false, width: 0 };
     };
+    this.permanent = [];
     // Por importancia: si dos se pisan, gana el primero.
     this.labels = [
       ...basins.map(({ cell, cover, river }) =>
@@ -81,10 +85,12 @@ export class Labels {
       ...peaks.map((i, k) =>
         make(i % n, (i / n) | 0, 0.8, PLACE, 'peak', names[k], `${Math.round(island.height[i] * PEAK_METERS)} m`)),
       ...[...rivers, ...extra].map((river) => {
-        const { points, torrent } = river;
+        const { points, cells, torrent } = river;
         // Hacia el tramo bajo, donde el río ya se reconoce.
-        const p = Math.floor((points.length / 3) * 0.65) * 3;
-        return make(points[p], points[p + 1], 0.4, PLACE, 'river', `${torrent ? 'Torrente' : 'Río'} ${nameOf(river)}`, torrent ? 'se seca' : 'agua todo el año');
+        const k = Math.floor((points.length / 3) * 0.65);
+        const label = make(points[k * 3], points[k * 3 + 1], 0.4, PLACE, 'river', `${torrent ? 'Torrente' : 'Río'} ${nameOf(river)}`, torrent ? 'se seca' : ALL_YEAR);
+        if (!torrent) this.permanent.push({ label, cell: cells[k] });
+        return label;
       }),
       ...coves.map(({ cell, always }, k) =>
         make(cell % n, (cell / n) | 0, 0.5, BASIN, 'cove', `Cala ${names[first + k]}`, always ? 'desembarco siempre' : 'solo con marea alta')),
@@ -96,6 +102,15 @@ export class Labels {
     this.labels.push(wind);
     this.root.replaceChildren(...this.labels.map((l) => l.element));
     for (const label of this.labels) label.width = label.element.offsetWidth;
+  }
+
+  /** Lo que dice cada río depende de cómo esté su cuenca. */
+  setRivers(runs: (cell: number) => boolean): void {
+    for (const { label, cell } of this.permanent) {
+      const small = label.element.querySelector('small')!;
+      const text = runs(cell) ? ALL_YEAR : 'ya se seca';
+      if (small.textContent !== text) small.textContent = text;
+    }
   }
 
   update(): void {

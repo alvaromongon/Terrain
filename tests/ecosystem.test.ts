@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Ecosystem, ECO_SCALE, type LifeState, type Year } from '../src/gen/ecosystem';
-import { explain } from '../src/gen/explain';
+import { explain, muddiness, streamLeft } from '../src/gen/explain';
 import { generateIsland } from '../src/gen/island';
 
 const SIZE = 256;
@@ -24,6 +24,8 @@ function slopeLike(eco: Ecosystem, island: (typeof islands)[number], wanted: num
 }
 const patch = (m: number, at: number, r: number) =>
   Array.from({ length: m * m }, (_, i) => i).filter((i) => ((i % m) - (at % m)) ** 2 + (((i / m) | 0) - ((at / m) | 0)) ** 2 <= r * r);
+/** La celda de la malla base que corresponde a una del ecosistema. */
+const base = (m: number, i: number) => ((i / m) | 0) * ECO_SCALE * SIZE + (i % m) * ECO_SCALE;
 const at = (state: LifeState, field: keyof LifeState, cells: number[]) => cells.reduce((a, i) => a + state[field][i], 0);
 
 describe('ecosistema', () => {
@@ -94,12 +96,68 @@ describe('alterar la isla', () => {
     const eco = settled();
     const before = eco.state();
     const spot = slopeLike(eco, islands[0], 0.45);
-    expect(explain(before, before, spot)).toEqual([]);
+    const cell = base(eco.size, spot);
+    expect(explain(before, before, cell)).toEqual([]);
     eco.disturb('burn', (spot % eco.size) * ECO_SCALE, ((spot / eco.size) | 0) * ECO_SCALE, 10);
-    expect(explain(before, eco.state(), spot)[0]).toBe('Ha ardido hace poco');
+    expect(explain(before, eco.state(), cell)[0]).toBe('Ha ardido hace poco');
     run(eco, 12);
-    const text = explain(before, eco.state(), spot).join('\n');
+    const text = explain(before, eco.state(), cell).join('\n');
     expect(text).toMatch(/del bosque/);
     expect(text).toMatch(/del suelo/);
+  });
+});
+
+describe('aguas abajo', () => {
+  const [island] = islands;
+  const river = [...island.rivers].sort((a, b) => b.cells.length - a.cells.length)[0];
+  const land = [...river.cells].filter((c) => island.height[c] > 0);
+  const middle = land[land.length >> 1];
+  /** La isla con la cuenca alta del río más largo talada, y cómo era. */
+  const cleared = (years: number) => {
+    const eco = settled();
+    const before = eco.state();
+    const spring = land[land.length >> 2];
+    eco.disturb('fell', spring % SIZE, (spring / SIZE) | 0, 34);
+    return { eco, before, last: run(eco, years) };
+  };
+
+  it('sin tocarla, ni barro en los ríos ni coral perdido', () => {
+    const eco = settled();
+    const before = eco.state();
+    for (const { coral } of run(eco, 60)) expect(coral).toBeGreaterThan(0.99);
+    const after = eco.state();
+    const muddy = land.filter((c) => muddiness(before, after, c) > 0.15);
+    expect(muddy.length).toBe(0);
+  });
+
+  it('talar arriba enturbia el río y luego le quita agua en la seca', () => {
+    const first = cleared(1);
+    expect(muddiness(first.before, first.eco.state(), middle)).toBeGreaterThan(0.3);
+    const later = cleared(10);
+    const wild = settled();
+    run(wild, 10);
+    expect(streamLeft(later.before, later.eco.state(), middle)).toBeLessThan(0.92 * streamLeft(later.before, wild.state(), middle));
+    expect(muddiness(later.before, later.eco.state(), middle)).toBeLessThan(muddiness(first.before, first.eco.state(), middle));
+  });
+
+  it('el barro ahoga coral, y sin barro vuelve despacio', () => {
+    const eco = settled();
+    eco.disturb('fell', SIZE / 2, SIZE / 2, SIZE);
+    const coral = run(eco, 150).map((y) => y.coral);
+    const worst = Math.min(...coral);
+    expect(worst).toBeLessThan(0.97);
+    expect(coral[149]).toBeGreaterThan(worst);
+    expect(coral.indexOf(worst)).toBeLessThan(60);
+    for (const v of eco.coral) if (!(v >= 0 && v <= 1)) throw new Error(String(v));
+  });
+
+  it('distingue la sequía de lo que pasa ladera arriba', () => {
+    const eco = settled();
+    const before = eco.state();
+    const dry = { ...before, stream: before.stream.map((v) => v * 0.7) };
+    expect(explain(before, dry, middle).join()).toMatch(/lloviendo poco/);
+    const near = (i: number) => Math.abs((i % SIZE) - (middle % SIZE)) < 4 && Math.abs(((i / SIZE) | 0) - ((middle / SIZE) | 0)) < 4;
+    const local = { ...before, stream: before.stream.map((v, i) => (near(i) ? v * 0.5 : v)) };
+    expect(explain(before, local, middle).join()).toMatch(/se corta en la seca: arriba/);
   });
 });

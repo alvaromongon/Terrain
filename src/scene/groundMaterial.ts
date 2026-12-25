@@ -8,12 +8,14 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { Scene } from '@babylonjs/core/scene';
+import { DRY_BED } from '../gen/explain';
 import { FLOOD_RARE, FLOOD_SAFE, FLOOD_YEARLY } from '../gen/seasons';
 import { RIVER_CURRENT_SCALE, RIVER_FIELD_REACH, RIVER_FIELD_SCALE } from '../gen/hydrology';
 import type { Island } from '../gen/island';
 import { hash2 } from '../gen/random';
 import { Landing } from '../gen/sea';
 import { SOIL_STEPS } from '../gen/soil';
+import type { LifeMap } from './lifeMap';
 import { shoreGlsl, surfTime, type ShoreMaps } from './shore';
 import { seaLevel, WORLD } from './space';
 
@@ -112,6 +114,10 @@ ${shoreGlsl(this.size)}`,
         baseColor.rgb = mix(baseColor.rgb, vec3(0.66, 0.56, 0.46) * (0.8 + 0.5 * tone), eroded * 0.7);
         baseColor.rgb = mix(baseColor.rgb, vec3(0.13, 0.11, 0.10), smoothstep(0.1, 0.8, life.a + patchy * life.a) * 0.8);
 
+        // Agua que queda en la seca, barro y coral muerto, que pierde el color.
+        vec4 wetLife = texture2D(waterLife, (vec2(gp.x, 0.0 - gp.y) / ${world} + 0.5));
+        baseColor.rgb = mix(baseColor.rgb, vec3(0.78, 0.76, 0.70) * (0.7 + 0.6 * fine.b), smoothstep(0.05, 0.7, wetLife.b) * 0.8);
+
         // Playa: arena clara junto a la orilla, con el borde irregular y sin tapar roca, lava ni manglar.
         float shoreAbove = vPositionW.y - coastState.x;
         vec3 shoreInfo = shoreAt(texture2D(shoreMap, shoreUv(gp)), coastState.z);
@@ -146,7 +152,9 @@ ${shoreGlsl(this.size)}`,
         // En la seca los torrentes desaparecen y los permanentes encogen: queda el lecho a la vista.
         float regime = smoothstep(0.35, 0.65, current.r);
         float halfWidth = max(current.a * 2.0, 0.1);
-        float ebb = dry * mix(3.0, 0.3 * halfWidth, regime);
+        // Con menos agua de la habitual el río se estrecha; si falta mucha, en la seca se corta.
+        regime *= smoothstep(${(DRY_BED - 0.08).toFixed(2)}, ${(DRY_BED + 0.08).toFixed(2)}, wetLife.r);
+        float ebb = dry * mix(3.0, 0.3 * halfWidth, regime) + (1.0 - wetLife.r) * halfWidth * 0.8;
         float edge = bank + ebb;
         river = (1.0 - smoothstep(-px, px, edge - px * 0.4)) * shore;
 
@@ -177,7 +185,7 @@ ${shoreGlsl(this.size)}`,
         float deep = smoothstep(0.0, 0.85, -edge / halfWidth) * smoothstep(0.05, 0.6, halfWidth);
         float graze = 1.0 - abs(normalize(vEyePosition.xyz - vPositionW).y);
         vec3 stream = mix(vec3(0.24, 0.52, 0.47), vec3(0.05, 0.33, 0.39), deep);
-        stream = mix(stream, mix(vec3(0.42, 0.29, 0.15), vec3(0.62, 0.47, 0.28), flow), flood * 0.75);
+        stream = mix(stream, mix(vec3(0.44, 0.29, 0.14), vec3(0.64, 0.47, 0.26), flow), max(flood * 0.75, wetLife.g * 0.9));
         stream = mix(stream, vec3(0.60, 0.76, 0.84), clamp(0.04 + 0.4 * graze * graze + (flow - 0.47) * 0.8 * close, 0.0, 0.6));
         // Espuma: vetas blancas en los rápidos y un hilo donde el agua roza la orilla.
         float lace = smoothstep(0.60 - 0.12 * steep, 0.78 - 0.10 * steep, flow + (fine.b - 0.5) * 0.12);
@@ -271,9 +279,9 @@ ${shoreGlsl(this.size)}`,
   }
 }
 
-const SAMPLERS = ['riverField', 'riverCurrent', 'floodMap', 'landingMap', 'detailNoise', 'shoreMap', 'foamMap', 'lifeMap'] as const;
+const SAMPLERS = ['riverField', 'riverCurrent', 'floodMap', 'landingMap', 'detailNoise', 'shoreMap', 'foamMap', 'lifeMap', 'waterLife'] as const;
 
-export function createGroundMaterial(island: Island, season: SeasonState, shore: ShoreMaps, life: RawTexture, scene: Scene): StandardMaterial {
+export function createGroundMaterial(island: Island, season: SeasonState, shore: ShoreMaps, life: LifeMap, scene: Scene): StandardMaterial {
   const material = new StandardMaterial('ground', scene);
   material.specularColor = Color3.Black();
   const n = island.size;
@@ -292,7 +300,8 @@ export function createGroundMaterial(island: Island, season: SeasonState, shore:
     floodMap: map(Uint8Array.from(island.flood, (v) => (v / FLOOD_SAFE) * 255), n),
     landingMap: landingTexture(island, scene),
     detailNoise: detailTexture(scene),
-    lifeMap: life,
+    lifeMap: life.land,
+    waterLife: life.water,
     ...shore,
   });
   return material;
