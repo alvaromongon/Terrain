@@ -1,3 +1,4 @@
+import type { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
 import '@babylonjs/core/Engines/Extensions/engine.dynamicTexture';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
@@ -36,10 +37,11 @@ export class Terrain {
     messages: ChunkMessage[],
     season: SeasonState,
     shore: ShoreMaps,
+    life: RawTexture,
     private readonly scene: Scene,
     private readonly request: ChunkRequester,
   ) {
-    this.material = createGroundMaterial(island, season, shore, scene);
+    this.material = createGroundMaterial(island, season, shore, life, scene);
     this.material.diffuseTexture = paintTexture(island, scene);
     this.chunks = messages.map((m) => ({
       cx: m.cx, cy: m.cy, shown: 0, pending: -1, meshes: [this.createMesh(m, true)],

@@ -1,10 +1,20 @@
 import { buildChunk, CHUNK, chunkVisible, DetailedGround, type ChunkGeometry } from '../scene/chunks';
+import { Ecosystem, type Disturbance, type LifeState, type Year } from './ecosystem';
 import { generateIsland, type Island } from './island';
 
 export type WorkerRequest =
   | { type: 'island'; seed: number; size: number }
-  | { type: 'chunk'; cx: number; cy: number; level: number };
+  | { type: 'chunk'; cx: number; cy: number; level: number }
+  | { type: 'year' }
+  | { type: 'disturb'; kind: Disturbance; x: number; y: number; radius: number };
 
+/** Cómo está el ecosistema; `report` falta en el año 0 y justo después de alterarlo. */
+export interface LifeMessage {
+  type: 'life';
+  year: number;
+  state: LifeState;
+  report?: Year;
+}
 export interface ChunkMessage {
   type: 'chunk';
   cx: number;
@@ -14,10 +24,12 @@ export interface ChunkMessage {
 }
 export type WorkerResponse =
   | { type: 'island'; island: Island; chunks: ChunkMessage[]; milliseconds: number }
-  | ChunkMessage;
+  | ChunkMessage
+  | LifeMessage;
 
 let ground: DetailedGround;
 let size = 0;
+let ecosystem: Ecosystem;
 
 const build = (cx: number, cy: number, level: number): ChunkMessage => ({
   type: 'chunk', cx, cy, level, geometry: buildChunk(ground, size, cx, cy, level),
@@ -26,10 +38,25 @@ const buffers = ({ geometry: g }: ChunkMessage) => [
   g.positions.buffer, g.normals.buffer, g.uvs.buffer, g.indices.buffer,
 ];
 
+function tell(report?: Year): void {
+  const state = ecosystem.state();
+  const message: LifeMessage = { type: 'life', year: ecosystem.year, state, report };
+  self.postMessage(message, { transfer: Object.values(state).map((field: Float32Array<ArrayBuffer>) => field.buffer) });
+}
+
 self.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
   if (data.type === 'chunk') {
     const message = build(data.cx, data.cy, data.level);
     self.postMessage(message, { transfer: buffers(message) });
+    return;
+  }
+  if (data.type === 'year') {
+    tell(ecosystem.step());
+    return;
+  }
+  if (data.type === 'disturb') {
+    ecosystem.disturb(data.kind, data.x, data.y, data.radius);
+    tell();
     return;
   }
   const start = performance.now();
@@ -45,6 +72,8 @@ self.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
       if (chunkVisible(island, cx, cy)) chunks.push(build(cx, cy, 0));
     }
   }
+  // Copia lo que necesita antes de que la isla se transfiera; los siglos de asentamiento, después.
+  const settle = Ecosystem.of(island);
   const response: WorkerResponse = { type: 'island', island, chunks, milliseconds: performance.now() - start };
   self.postMessage(response, {
     transfer: [
@@ -66,5 +95,7 @@ self.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
       ...island.rivers.flatMap((r) => [r.points.buffer, r.cells.buffer, r.permanent.buffer, r.width.buffer, r.churn.buffer]),
       ...chunks.flatMap(buffers),
     ],
-  });
+  });  // La isla ya se ve: ahora se deja asentar el ecosistema.
+  ecosystem = settle();
+  tell();
 };
