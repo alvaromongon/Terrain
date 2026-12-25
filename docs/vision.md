@@ -12,6 +12,9 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 
 ## El juego en pocas líneas
 
+- **[A]** **Primer objetivo: simular el ecosistema de una isla.** Se ha ido estabilizando con los años y ahora es estable; lluvia, terreno, plantas y, más adelante, animales se influyen entre sí. A escala de una isla, para acotar la complejidad. Spec: [La isla viva](https://github.com/alvaromongon/Terrain/issues/16).
+- **[A]** El hombre llega después e introduce variaciones que pueden cambiar ese ecosistema. Es jugar sobre una isla viva, no sobre un terreno que no se altera.
+- **[A]** Realismo e información van juntos: si se explica de forma inteligente, quien juega lo entiende y además aprende.
 - **[A]** Un generador de islas realista (valles, ríos, montañas, climas), bonito pero rápido y jugable en la web. Sirve también para enseñar lo que Álvaro sabe hacer.
 - **[A]** Una tribu pequeña, tipo exploradores de la Polinesia, llega en barco a una isla y tiene que desarrollarse. Inspiración: la serie Civilization.
 - **[A]** La isla es un **micromundo** que cambia: mareas, volcanes, ríos de montaña que no siempre corren y que inundan terrenos que por eso no sirven para ciertas cosas.
@@ -33,7 +36,7 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 
 ## Regla de diseño para cada fenómeno
 
-**[P]** Para que no se quede en decorado, todo fenómeno debe **dar una señal, tener un efecto y pedir una decisión**.
+**[P]** Para que no se quede en decorado, todo fenómeno debe **dar una señal, tener un efecto y pedir una decisión**. En el ecosistema, una pieza solo entra si se ve en el mapa y se puede explicar en una frase.
 
 | Fenómeno | Qué cambia | Qué decide el jugador | Estado |
 |---|---|---|---|
@@ -120,7 +123,11 @@ Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests
 
 ## Orden previsto del juego
 
-1. Canoa, niebla y turnos: el primer momento jugable.
-2. Tribu: población, comida, madera y edificios.
-3. Ecología (tala, años secos) y la gran canoa, con final de partida.
-4. Volcán.
+**[OK]** La isla viva va antes que la llegada de la canoa, que queda en espera.
+
+1. Plantas, suelo y agua que evolucionan con los años y responden a una tala o un incendio.
+2. Animales con un papel en el ecosistema **[P]**: aves marinas que abonan, palomas y murciélagos que siembran el bosque, cangrejos y peces.
+3. Canoa, niebla y turnos: el primer momento jugable.
+4. Tribu: población, comida, madera y edificios.
+5. La gran canoa, con final de partida.
+6. Erupciones.

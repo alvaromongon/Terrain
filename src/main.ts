@@ -2,10 +2,12 @@ import { BIOMES, PEAK_METERS, temperature } from './gen/biomes';
 import type { Island } from './gen/island';
 import { hashSeed } from './gen/random';
 import { isCoast, Landing, navigable, seaZone, TIDE_RANGE, type SeaZone } from './gen/sea';
-import type { WorkerRequest, WorkerResponse } from './gen/worker';
+import type { LifeMessage, WorkerRequest, WorkerResponse } from './gen/worker';
 import { soilLevel, type SoilLevel } from './gen/soil';
 import { fineAshAt, oldLavaAt, type Volcanism } from './gen/volcanoes';
 import { FLOOD_YEARLY, floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
+import { ECO_SCALE, type Disturbance, type LifeState } from './gen/ecosystem';
+import { explain } from './gen/explain';
 import { islandName } from './names';
 import { IslandView } from './scene/view';
 
@@ -22,6 +24,10 @@ const info = $('info');
 let view: IslandView | null = null;
 let worker: Worker | null = null;
 let island: Island | null = null;
+/** El ecosistema en el año 0 y ahora. */
+let origin: LifeState | null = null;
+let life: LifeState | null = null;
+let ask: (request: WorkerRequest) => void = () => {};
 
 function fail(message: string): void {
   status.textContent = message;
@@ -41,11 +47,16 @@ function load(text: string, replace = false): void {
   worker?.terminate();
   worker = new Worker(new URL('./gen/worker.ts', import.meta.url), { type: 'module' });
   const current = worker;
-  const ask = (request: WorkerRequest) => current.postMessage(request);
+  ask = (request) => current.postMessage(request);
+  resetYears();
   worker.onerror = () => fail('No se ha podido generar la isla. Prueba con otra semilla.');
   worker.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
     if (data.type === 'chunk') {
       view!.receive(data);
+      return;
+    }
+    if (data.type === 'life') {
+      receiveLife(data);
       return;
     }
     island = data.island;
@@ -55,6 +66,70 @@ function load(text: string, replace = false): void {
     status.classList.add('done');
   };
   ask({ type: 'island', seed: hashSeed(text), size: SIZE });
+}
+
+/** Milisegundos entre año y año mientras pasa el tiempo. */
+const YEAR_PACE = 280;
+/** Radio de una tala o un incendio, en celdas: algo menos de un kilómetro. */
+const REACH = 11;
+const news = $('news');
+const play = $<HTMLButtonElement>('play');
+const tools = [...document.querySelectorAll<HTMLButtonElement>('.tool')];
+let playing = false;
+let tool: Disturbance | null = null;
+
+/** Solo un año en camino a la vez, aunque se pulse deprisa. */
+let waiting = false;
+let timer = 0;
+function nextYear(): void {
+  clearTimeout(timer);
+  if (!playing || waiting) return;
+  waiting = true;
+  ask({ type: 'year' });
+}
+
+function setPlaying(on: boolean): void {
+  playing = on;
+  play.textContent = on ? '❚❚ Parar' : '▶ Pasar años';
+}
+function setTool(next: Disturbance | null): void {
+  tool = next;
+  for (const button of tools) button.setAttribute('aria-pressed', String(button.dataset.tool === next));
+  document.body.classList.toggle('aiming', next !== null);
+}
+function resetYears(): void {
+  origin = life = null;
+  waiting = false;
+  setPlaying(false);
+  setTool(null);
+  for (const button of [play, ...tools]) button.disabled = true;
+  news.textContent = 'Asentando el ecosistema…';
+}
+
+const total = (field: Float32Array) => field.reduce((a, b) => a + b, 0);
+
+function receiveLife({ year, state, report }: LifeMessage): void {
+  if (!origin) for (const button of [play, ...tools]) button.disabled = false;
+  origin ??= state;
+  life = state;
+  view!.setLife(state);
+  const kept = (field: 'forest' | 'soil') => (100 * total(state[field]) / total(origin![field])).toLocaleString('es', { maximumFractionDigits: 1 });
+  const event = !report ? ''
+    : report.rain < 0.65 ? ' · año muy seco'
+    : report.burnt > 0.08 ? ' · grandes incendios'
+    : report.rain > 1.1 ? ' · año lluvioso' : '';
+  news.textContent = `Año ${year}${event}\nBosque ${kept('forest')} % · suelo ${kept('soil')} %`;
+  if (!report) return;
+  waiting = false;
+  timer = window.setTimeout(nextYear, YEAR_PACE);
+}
+
+play.addEventListener('click', () => {
+  setPlaying(!playing);
+  nextYear();
+});
+for (const button of tools) {
+  button.addEventListener('click', () => setTool(tool === button.dataset.tool ? null : (button.dataset.tool as Disturbance)));
 }
 
 const VOLCANISM_TEXT: Record<Volcanism, string> = {
@@ -115,9 +190,19 @@ const SOIL_TEXT: Record<SoilLevel, string> = {
   none: 'No se puede cultivar', poor: 'Suelo pobre', fair: 'Suelo aceptable', good: 'Suelo bueno', rich: 'Suelo excelente',
 };
 
+const lifeCell = (island: Island, cell: number) =>
+  (((cell / island.size) | 0) / ECO_SCALE | 0) * (island.size / ECO_SCALE) + (((cell % island.size) / ECO_SCALE) | 0);
+
+/** Parte del suelo original que queda en una celda. */
+function soilLeft(cell: number): number {
+  if (!island || !origin || !life) return 1;
+  const at = lifeCell(island, cell);
+  return origin.soil[at] > 0.05 ? Math.min(1, life.soil[at] / origin.soil[at]) : 1;
+}
+
 /** Calidad de la tierra y, si es buena, a qué se debe. */
 function soilReport({ fertility, flood, volcanoes, size }: Island, cell: number): string {
-  const level = soilLevel(fertility[cell]);
+  const level = soilLevel(fertility[cell] * soilLeft(cell));
   const [x, y] = [(cell % size) / size, ((cell / size) | 0) / size];
   const reasons = [
     ...(oldLavaAt(volcanoes, x, y) > 0.4 ? ['lava antigua'] : fineAshAt(volcanoes, x, y) > 0.35 ? ['ceniza volcánica'] : []),
@@ -135,6 +220,7 @@ function siteReport(island: Island, cell: number): string {
     `${Math.round(h * PEAK_METERS)} m · ${Math.round(temperature(h))} °C de media`,
     soilReport(island, cell),
     FLOOD_TEXT[floodLevel(island, cell)],
+    ...(origin && life ? explain(origin, life, lifeCell(island, cell)) : []),
     `Agua todo el año ${distance}`,
     ...(isCoast(island, cell) ? [LANDING_TEXT[island.landing[cell] as Landing]] : []),
   ].join('\n');
@@ -191,6 +277,10 @@ canvas.addEventListener('pointerup', (e) => {
   if (e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
   const cell = view?.cellAt(e.clientX, e.clientY);
   if (cell == null || !island) return;
+  if (tool) {
+    if (island.height[cell] > 0) ask({ type: 'disturb', kind: tool, x: cell % island.size, y: (cell / island.size) | 0, radius: REACH });
+    return;
+  }
   const h = island.height[cell];
   const title = document.createElement('strong');
   title.textContent = h > 0 ? BIOMES[island.biome[cell]].name : ZONE_NAME[seaZone(island, cell)];

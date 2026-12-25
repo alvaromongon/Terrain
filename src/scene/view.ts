@@ -15,6 +15,8 @@ import { AdaptiveResolution } from './quality';
 import { Labels } from './labels';
 import { Terrain, type ChunkRequester } from './terrain';
 import { Vegetation } from './vegetation';
+import { ECO_SCALE, type LifeState } from '../gen/ecosystem';
+import { LifeMap } from './lifeMap';
 import { createClouds } from './clouds';
 import { createShoreMaps } from './shore';
 import { createMapLines } from './mapLines';
@@ -34,6 +36,7 @@ export class IslandView {
   private terrain: Terrain | null = null;
   private vegetation: Vegetation | null = null;
   private water: Mesh | null = null;
+  private life: LifeMap | null = null;
   private smoke: Mesh | null = null;
   private lines: Mesh | null = null;
   private clouds: Mesh | null = null;
@@ -69,6 +72,7 @@ export class IslandView {
     this.labels = new Labels(labels, this.scene, this.camera);
     this.scene.onBeforeRenderObservable.add(() => {
       this.advanceSeason(this.engine.getDeltaTime() / 1000);
+      this.life?.update(this.engine.getDeltaTime() / 1000);
       const eye = this.camera.camera.globalPosition;
       this.terrain?.update(eye);
       this.vegetation?.update(eye, this.scene.frustumPlanes ?? null, this.season.dry);
@@ -95,13 +99,20 @@ export class IslandView {
     this.island = island;
     this.camera.reset();
     const shore = createShoreMaps(island, this.scene);
-    this.terrain = new Terrain(island, chunks, this.season, shore, this.scene, request);
-    this.vegetation = new Vegetation(island, this.season, this.scene);
+    // La textura la libera el material del suelo, como las demás.
+    this.life = new LifeMap(island.size / ECO_SCALE, this.scene);
+    this.terrain = new Terrain(island, chunks, this.season, shore, this.life.texture, this.scene, request);
+    this.vegetation = new Vegetation(island, this.season, this.life.texture, this.scene);
     this.water = createWater(island, this.season, shore, this.scene, this.sun);
     this.smoke = createSmoke(island, this.scene);
     this.lines = createMapLines(island, () => this.camera.levels, this.scene);
     this.clouds = createClouds(island, this.season, this.scene);
     this.labels.show(island);
+  }
+
+  /** Enseña cómo está el ecosistema; el primero que llega es la referencia. */
+  setLife(state: LifeState): void {
+    this.life?.set(state);
   }
 
   setSeason(season: Season): void {

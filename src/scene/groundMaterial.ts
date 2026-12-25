@@ -100,6 +100,18 @@ ${shoreGlsl(this.size)}`,
         baseColor.rgb = mix(baseColor.rgb, straw, pasture * dry * 0.8);
         baseColor.rgb = mix(baseColor.rgb, lush, pasture * (1.0 - dry) * (0.55 - 0.4 * sandy));
 
+        // Lo que ha cambiado el ecosistema: donde falta bosque asoma el pasto; donde falta
+        // también el pasto, tierra; y donde se ha ido el suelo, roca y subsuelo pálido.
+        vec4 life = texture2D(lifeMap, (vec2(gp.x, 0.0 - gp.y) / ${world} + 0.5));
+        float patchy = (broad.b - 0.5) * 0.5 + (fine.b - 0.5) * 0.4 * close;
+        float cleared = smoothstep(0.1, 0.75, 1.0 - life.r + patchy * (1.0 - life.r));
+        float bareSoil = smoothstep(0.08, 0.7, 1.0 - life.g + patchy * (1.0 - life.g));
+        float eroded = smoothstep(0.12, 0.75, 1.0 - life.b + patchy * (1.0 - life.b));
+        baseColor.rgb = mix(baseColor.rgb, mix(vec3(0.52, 0.62, 0.26), vec3(0.72, 0.64, 0.36), dry) * (0.75 + 0.5 * tone), cleared * 0.8);
+        baseColor.rgb = mix(baseColor.rgb, vec3(0.44, 0.35, 0.25) * (0.75 + 0.5 * tone), bareSoil * 0.85);
+        baseColor.rgb = mix(baseColor.rgb, vec3(0.66, 0.56, 0.46) * (0.8 + 0.5 * tone), eroded * 0.7);
+        baseColor.rgb = mix(baseColor.rgb, vec3(0.13, 0.11, 0.10), smoothstep(0.1, 0.8, life.a + patchy * life.a) * 0.8);
+
         // Playa: arena clara junto a la orilla, con el borde irregular y sin tapar roca, lava ni manglar.
         float shoreAbove = vPositionW.y - coastState.x;
         vec3 shoreInfo = shoreAt(texture2D(shoreMap, shoreUv(gp)), coastState.z);
@@ -218,7 +230,7 @@ ${shoreGlsl(this.size)}`,
 
         // Capa de suelo: de claro a oscuro cuanto mejor es la tierra; la excelente, además, punteada.
         if (coastState.w > 0.001) {
-        float worth = texture2D(landingMap, (cell + 0.5) / ${n}).a;
+        float worth = texture2D(landingMap, (cell + 0.5) / ${n}).a * life.b;
         float soften = clamp(fwidth(worth), 0.004, 0.05);
         vec3 land = vec3(0.50, 0.48, 0.47);
         land = mix(land, vec3(0.95, 0.88, 0.70), smoothstep(-soften, soften, worth - ${SOIL_STEPS[0].toFixed(3)}));
@@ -259,9 +271,9 @@ ${shoreGlsl(this.size)}`,
   }
 }
 
-const SAMPLERS = ['riverField', 'riverCurrent', 'floodMap', 'landingMap', 'detailNoise', 'shoreMap', 'foamMap'] as const;
+const SAMPLERS = ['riverField', 'riverCurrent', 'floodMap', 'landingMap', 'detailNoise', 'shoreMap', 'foamMap', 'lifeMap'] as const;
 
-export function createGroundMaterial(island: Island, season: SeasonState, shore: ShoreMaps, scene: Scene): StandardMaterial {
+export function createGroundMaterial(island: Island, season: SeasonState, shore: ShoreMaps, life: RawTexture, scene: Scene): StandardMaterial {
   const material = new StandardMaterial('ground', scene);
   material.specularColor = Color3.Black();
   const n = island.size;
@@ -280,6 +292,7 @@ export function createGroundMaterial(island: Island, season: SeasonState, shore:
     floodMap: map(Uint8Array.from(island.flood, (v) => (v / FLOOD_SAFE) * 255), n),
     landingMap: landingTexture(island, scene),
     detailNoise: detailTexture(scene),
+    lifeMap: life,
     ...shore,
   });
   return material;
