@@ -12,6 +12,7 @@ const MARGIN = 0.1;
 export class Stands {
   /** Tamaño de cada árbol, de 0 a 1. */
   readonly size: Float32Array;
+  private year = 0;
   private readonly age: Uint8Array;
   /** Bosque que tiene que quedar para que el árbol siga en pie. */
   private readonly need: Float32Array;
@@ -22,12 +23,16 @@ export class Stands {
     this.need = Float32Array.from({ length: count }, (_, i) => 0.03 + 0.8 * hash2(i, 71));
   }
 
-  /** `left`: parte del bosque original que queda alrededor de cada árbol. */
-  pass(years: number, left: (tree: number) => number): void {
+  /**
+   * `left`: parte del bosque original que queda alrededor de cada árbol. `survival`: si acaba de
+   * arder, qué parte de los árboles sigue en pie; el que cae puede rebrotar al año siguiente.
+   */
+  pass(years: number, left: (tree: number) => number, survival: (tree: number) => number = () => 1): void {
+    this.year += years;
     const { size, age, need } = this;
     for (let i = 0; i < size.length; i++) {
       const now = left(i);
-      if (now < need[i]) age[i] = 0;
+      if (now < need[i] || hash2(i, 977 + this.year) > survival(i)) age[i] = 0;
       else if (age[i] > 0) age[i] = Math.min(MATURITY, age[i] + years);
       else if (years > 0 && now > need[i] + MARGIN) age[i] = 1;
       const rest = 1 - age[i] / MATURITY;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Ecosystem, ECO_SCALE, type LifeState, type Year } from '../src/gen/ecosystem';
+import { Ecosystem, fireSurvival, ECO_SCALE, type LifeState, type Year } from '../src/gen/ecosystem';
 import { explain, muddiness, streamLeft } from '../src/gen/explain';
 import { generateIsland } from '../src/gen/island';
 
@@ -57,6 +57,32 @@ describe('ecosistema', () => {
     expect(Math.max(...years.map((y) => y.burnt))).toBeLessThan(0.3);
   });
 
+  it('los incendios son raros, casi todos en años secos, y un sitio quemado tarda en volver a arder', () => {
+    let [dry, all, big, soon, again] = [0, 0, 0, 0, 0];
+    for (const k of [0, 1, 2, 3]) {
+      const eco = settled(k);
+      const last = new Map<number, number>();
+      for (let y = 0; y < 200; y++) {
+        const { rain, burnt } = eco.step();
+        all += burnt;
+        if (rain < 0.65) dry += burnt;
+        if (burnt > 0.005) big++;
+        eco.scorch.forEach((v, i) => {
+          if (v < 1) return;
+          if (last.has(i)) {
+            again++;
+            if (y - last.get(i)! < 10) soon++;
+          }
+          last.set(i, y);
+        });
+      }
+    }
+    expect(all).toBeGreaterThan(0);
+    expect(dry / all).toBeGreaterThan(0.8);
+    expect(big).toBeLessThan(4 * 20);
+    expect(soon).toBeLessThanOrEqual(0.05 * again);
+  });
+
   it('todo se queda entre 0 y 1', () => {
     const eco = settled(2);
     eco.disturb('burn', SIZE / 2, SIZE / 2, SIZE / 4);
@@ -104,6 +130,44 @@ describe('alterar la isla', () => {
     const text = explain(before, eco.state(), cell).join('\n');
     expect(text).toMatch(/del bosque/);
     expect(text).toMatch(/del suelo/);
+  });
+});
+
+describe('fuego', () => {
+  /** La misma ladera, quemada cada `every` años durante 80, frente a sin tocar. */
+  const regime = (every: number, slope: number) => {
+    const [eco, wild] = [settled(), settled()];
+    const spot = slopeLike(eco, islands[0], slope);
+    const cells = patch(eco.size, spot, 4);
+    const ash: number[] = [];
+    for (let y = 0; y < 80; y++) {
+      if (y % every === 0) eco.disturb('burn', (spot % eco.size) * ECO_SCALE, ((spot / eco.size) | 0) * ECO_SCALE, 12);
+      eco.step();
+      wild.step();
+      ash.push(at(eco.state(), 'ash', cells) / cells.length);
+    }
+    return { soil: at(eco.state(), 'soil', cells) / at(wild.state(), 'soil', cells), ash };
+  };
+
+  it('la ceniza abona unos pocos años', () => {
+    const { ash } = regime(80, 0.1);
+    expect(ash[0]).toBeGreaterThan(0.2);
+    expect(ash[7]).toBeLessThan(0.05);
+  });
+
+  it('quemar de tarde en tarde casi no quita suelo en el llano; cada tres años, lo agota', () => {
+    const [rare, often] = [regime(40, 0.1), regime(3, 0.1)];
+    expect(rare.soil).toBeGreaterThan(0.85);
+    expect(often.soil).toBeLessThan(rare.soil - 0.2);
+    expect(often.ash[60]).toBeLessThan(rare.ash[0]);
+  });
+
+  it('en pendiente, quemar cuesta más suelo que en el llano', () => {
+    expect(regime(20, 0.45).soil).toBeLessThan(regime(20, 0.1).soil - 0.05);
+  });
+
+  it('la sabana aguanta el fuego mejor que el bosque cerrado', () => {
+    expect(fireSurvival(0.1)).toBeGreaterThan(2 * fireSurvival(0.95));
   });
 });
 

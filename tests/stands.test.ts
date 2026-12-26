@@ -27,6 +27,16 @@ describe('árboles', () => {
     }
   });
 
+  it('un fuego tumba parte de los árboles, y casi todos rebrotan', () => {
+    const stands = new Stands(COUNT);
+    stands.pass(1, () => 1, () => 0.7);
+    const left = standing(stands.size) / COUNT;
+    expect(left).toBeGreaterThan(0.6);
+    expect(left).toBeLessThan(0.8);
+    for (let y = 0; y < 30; y++) stands.pass(1, () => 1);
+    expect(stands.size.every((v) => v === 1)).toBe(true);
+  });
+
   it('al talar caen casi todos, y vuelven poco a poco hasta estar todos', () => {
     const years = live([1, 0.08, ...Array.from({ length: 120 }, (_, y) => Math.min(1, 0.08 + y / 80))]);
     expect(standing(years[1])).toBeLessThan(COUNT * 0.12);
