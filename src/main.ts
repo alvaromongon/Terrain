@@ -7,7 +7,7 @@ import { soilLevel, type SoilLevel } from './gen/soil';
 import { fineAshAt, oldLavaAt, type Volcanism } from './gen/volcanoes';
 import { FLOOD_YEARLY, floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
 import { ECO_SCALE, type Disturbance, type LifeState } from './gen/ecosystem';
-import { DRY_BED, explain, streamLeft } from './gen/explain';
+import { ASH_BOOST, DRY_BED, explain, streamLeft } from './gen/explain';
 import { islandName } from './names';
 import { IslandView } from './scene/view';
 
@@ -116,8 +116,8 @@ function receiveLife({ year, state, report }: LifeMessage): void {
   const share = (v: number) => (100 * v).toLocaleString('es', { maximumFractionDigits: 1 });
   const kept = (field: 'forest' | 'soil') => share(total(state[field]) / total(origin![field]));
   const event = !report ? ''
-    : report.rain < 0.65 ? ' · año muy seco'
-    : report.burnt > 0.08 ? ' · grandes incendios'
+    : report.rain < 0.65 ? ` · año muy seco${report.burnt > 0.005 ? ', con incendios' : ''}`
+    : report.burnt > 0.005 ? ' · incendios'
     : report.rain > 1.1 ? ' · año lluvioso' : '';
   news.textContent = `Año ${year}${event}\nBosque ${kept('forest')} % · suelo ${kept('soil')} % · coral ${share(report?.coral ?? 1)} %`;
   if (!report) return;
@@ -204,7 +204,7 @@ function soilLeft(cell: number): number {
 
 /** Calidad de la tierra y, si es buena, a qué se debe. */
 function soilReport({ fertility, flood, volcanoes, size }: Island, cell: number): string {
-  const level = soilLevel(fertility[cell] * soilLeft(cell));
+  const level = soilLevel(Math.min(1, fertility[cell] * soilLeft(cell) * (1 + ASH_BOOST * (life?.ash[lifeCell(island!, cell)] ?? 0))));
   const [x, y] = [(cell % size) / size, ((cell / size) | 0) / size];
   const reasons = [
     ...(oldLavaAt(volcanoes, x, y) > 0.4 ? ['lava antigua'] : fineAshAt(volcanoes, x, y) > 0.35 ? ['ceniza volcánica'] : []),

@@ -48,12 +48,23 @@ export interface LifeState {
   coral: Float32Array<ArrayBuffer>;
   /** 1 recién quemado; se borra en unos pocos años. */
   scorch: Float32Array<ArrayBuffer>;
+  /** Ceniza que abona la tierra. */
+  ash: Float32Array<ArrayBuffer>;
 }
 
 /** Barro de más, sobre el habitual, con el que no sobrevive el coral. */
 const MUD_LETHAL = 0.03;
 /** Barro habitual con el que nunca llega a haber coral: el de las desembocaduras. */
 const MUD_USUAL = 0.02;
+
+/** Parte del combustible que falta y se acumula cada año. */
+const FUEL_GAIN = 0.03;
+
+/**
+ * Parte del bosque que sobrevive a un fuego. Los árboles de sabana tienen la corteza gruesa y casi
+ * todos rebrotan; los del bosque cerrado, fina, porque allí casi nunca arde.
+ */
+export const fireSurvival = (forest: number) => 0.75 - 0.6 * forest;
 
 const BARREN: ReadonlySet<number> = new Set([Biome.Ocean, Biome.Beach, Biome.Snow, Biome.Lava]);
 const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v - from) / (to - from)));
@@ -91,6 +102,10 @@ export class Ecosystem {
   private readonly aquifer: Float32Array;
   /** Suelo arrastrado este año en cada celda. */
   private readonly washed: Float32Array;
+  /** Ceniza de lo quemado: abona unos pocos años y se la llevan la lluvia y las plantas. */
+  readonly ash: Float32Array;
+  /** Hierba y ramas secas acumuladas, de 0 a 1: lo que arde. Un fuego lo gasta y tarda décadas en juntarse otra vez. */
+  private readonly fuel: Float32Array;
   /** Suelo arrancado que sigue en barrancos y cauces: tarda años en salir al mar. */
   private readonly loose: Float32Array;
   readonly scorch: Float32Array;
@@ -135,6 +150,8 @@ export class Ecosystem {
     this.aquifer = field();
     this.washed = field();
     this.loose = field();
+    this.fuel = field();
+    this.ash = field();
     this.swell = field();
     this.scorch = field();
     this.rain = field();
@@ -212,6 +229,7 @@ export class Ecosystem {
       ecosystem.mud.set(normal.mud);
       ecosystem.year = 0;
       ecosystem.scorch.fill(0);
+      ecosystem.ash.fill(0);
       return ecosystem;
     };
   }
@@ -225,7 +243,7 @@ export class Ecosystem {
       this.runRivers();
       this.muddySea();
     }
-    const burnt = this.wildfires();
+    const burnt = this.wildfires(rain);
     this.grow();
     const { living, forest, grass, soil, washed, coral, reefs } = this;
     let [f, g, s, lost, alive] = [0, 0, 0, 0, 0];
@@ -242,27 +260,36 @@ export class Ecosystem {
 
   /** Copia del estado, para enseñarlo o compararlo. */
   state(): LifeState {
-    const { forest, grass, soil, scorch, stream, silt, mud, coral } = this;
+    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral } = this;
     return {
-      forest: forest.slice(), grass: grass.slice(), soil: soil.slice(), scorch: scorch.slice(),
+      forest: forest.slice(), grass: grass.slice(), soil: soil.slice(), scorch: scorch.slice(), ash: ash.slice(),
       stream: stream.slice(), silt: silt.slice(), mud: mud.slice(), coral: coral.slice(),
     } as LifeState;
   }
 
   /** Tala o quema un círculo; `x`, `y` y `radius` en celdas de la malla base. */
   disturb(kind: Disturbance, x: number, y: number, radius: number): void {
-    const { size: m, forest, grass, soil } = this;
+    const { size: m, forest } = this;
     const [cx, cy, r] = [x / ECO_SCALE, y / ECO_SCALE, radius / ECO_SCALE];
     for (const i of this.living) {
       const [dx, dy] = [(i % m) - cx, ((i / m) | 0) - cy];
       if (dx * dx + dy * dy > r * r) continue;
-      forest[i] *= kind === 'fell' ? 0.03 : 0.12;
-      if (kind === 'fell') continue;
-      // El fuego se lleva también el pasto y la hojarasca que protegen el suelo.
-      grass[i] = 0;
-      soil[i] *= 0.95;
-      this.scorch[i] = 1;
+      if (kind === 'fell') forest[i] *= 0.03;
+      else this.burn(i);
     }
+  }
+
+  /** Arde una celda. Deja ceniza que abona, pero se lleva la hojarasca de la que vive el suelo. */
+  private burn(i: number): void {
+    const { forest, grass, soil, fuel, ash, scorch } = this;
+    const before = forest[i];
+    forest[i] *= fireSurvival(before);
+    // Abona lo que había para arder: quemar otra vez enseguida apenas deja ceniza.
+    ash[i] = Math.min(1, ash[i] + 0.7 * fuel[i] + 0.6 * (before - forest[i]));
+    grass[i] *= 0.1;
+    soil[i] *= 0.97;
+    fuel[i] = 0;
+    scorch[i] = 1;
   }
 
   /** Años corrientes, con alguno muy seco: lluvia respecto a la normal. */
@@ -284,6 +311,8 @@ export class Ecosystem {
       // Cuanto menos suelo queda, más abrigado está entre las rocas: nunca se va todo.
       washed[i] = Math.min(0.4, 0.4 * (fallen - soaked) * slope[i] * bare * bare) * soil[i] * soil[i];
       soil[i] -= washed[i];
+      // En pendiente, el primer aguacero se lleva la ceniza.
+      this.ash[i] *= 1 - Math.min(0.9, 8 * washed[i]);
       this.loose[i] = this.loose[i] * 0.72 + washed[i];
     }
   }
@@ -321,13 +350,18 @@ export class Ecosystem {
   }
 
   /** Rayos al azar que prenden donde hay algo seco. Devuelve las celdas quemadas. */
-  private wildfires(): number {
-    const { living, size: m, forest, grass, moisture, seed, year } = this;
-    for (const i of living) this.scorch[i] *= 0.45;
-    const strikes = Math.max(1, Math.round(living.length / 3000));
+  private wildfires(rain: number): number {
+    const { living, size: m, forest, grass, moisture, fuel, seed, year } = this;
+    for (const i of living) {
+      this.scorch[i] *= 0.4;
+      fuel[i] += (Math.min(1, grass[i] + 0.6 * forest[i]) - fuel[i]) * FUEL_GAIN;
+    }
+    // En un año corriente la vegetación guarda humedad de sobra; en uno seco, un rayo basta.
+    const parched = 0.25 + 0.75 * (1 - ramp(0.6, 0.9, rain));
+    const strikes = Math.max(1, Math.round(living.length / 6000));
     const burning = new Uint8Array(m * m);
     const queue: number[] = [];
-    const flammable = (i: number) => (1 - ramp(0.3, 1, moisture[i])) * Math.min(1, 1.6 * grass[i] + 0.5 * forest[i]);
+    const flammable = (i: number) => (1 - ramp(0.3, 1, moisture[i])) * Math.min(1, 1.6 * fuel[i]) * parched;
     for (let k = 0; k < strikes; k++) {
       const i = living[Math.floor(hash2(year * 64 + k, seed + 2) * living.length)];
       if (!burning[i] && hash2(year * 64 + k, seed + 3) < flammable(i)) {
@@ -344,17 +378,12 @@ export class Ecosystem {
         queue.push(j);
       }
     }
-    for (const i of queue) {
-      // Los árboles adultos resisten mejor que los jóvenes.
-      forest[i] *= 0.3 + 0.4 * forest[i];
-      grass[i] *= 0.15;
-      this.scorch[i] = 1;
-    }
+    for (const i of queue) this.burn(i);
     return queue.length;
   }
 
   private grow(): void {
-    const { living, size: m, soil, forest, grass, moisture, warmth, rich, seeds } = this;
+    const { living, size: m, soil, forest, grass, moisture, warmth, rich, seeds, ash } = this;
     for (const i of living) {
       seeds[i] = (forest[i] * 2 + forest[i - 1] + forest[i + 1] + forest[i - m] + forest[i + m]) / 6;
     }
@@ -363,9 +392,10 @@ export class Ecosystem {
       const room = ramp(0.45, 0.95, moisture[i]) * ramp(0.12, 0.45, depth) * warmth[i];
       const f = forest[i];
       // Crece si caben más árboles y hay semillas; un año seco mata solo una parte.
-      forest[i] = f < room ? f + (room - f) * (0.09 * seeds[i] + 0.003) : f + (room - f) * 0.08;
+      forest[i] = f < room ? f + (room - f) * (0.09 * seeds[i] + 0.003) * (1 + 0.5 * ash[i]) : f + (room - f) * 0.08;
       const pasture = ramp(0.02, 0.3, moisture[i]) * ramp(0.02, 0.2, depth) * (1 - 0.9 * forest[i]) * (0.35 + 0.65 * warmth[i]);
-      grass[i] += (pasture - grass[i]) * 0.5;
+      grass[i] += (pasture - grass[i]) * (0.5 + 0.3 * ash[i]);
+      ash[i] *= 0.62;
       soil[i] += 0.0016 * (1 + 2 * forest[i] + rich[i]) * (1 - depth);
     }
   }

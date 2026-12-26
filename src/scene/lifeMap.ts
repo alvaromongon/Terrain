@@ -2,7 +2,7 @@ import { Constants } from '@babylonjs/core/Engines/constants';
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { Scene } from '@babylonjs/core/scene';
-import { ECO_SCALE, type LifeState } from '../gen/ecosystem';
+import { ECO_SCALE, fireSurvival, type LifeState } from '../gen/ecosystem';
 import { muddiness, murkiness, streamLeft } from '../gen/explain';
 import { TREE_STRIDE, type Island } from '../gen/island';
 import { Stands } from './stands';
@@ -44,7 +44,7 @@ class Fading {
 export class LifeMap {
   /** R bosque que queda, G cubierta vegetal que queda, B suelo que queda (1 = como al principio) y A quemado reciente. */
   readonly land: RawTexture;
-  /** R agua que queda en la seca, G barro en el río o en el mar y B coral muerto. */
+  /** R agua que queda en la seca, G barro en el río o en el mar, B coral muerto y A ceniza en tierra. */
   readonly water: RawTexture;
   /** Tamaño de los árboles, por celda de la malla base. */
   readonly trees: RawTexture;
@@ -62,7 +62,7 @@ export class LifeMap {
 
   constructor(island: Island, scene: Scene) {
     const size = island.size / ECO_SCALE;
-    this.fades = { land: new Fading(size, [255, 255, 255, 0], scene), water: new Fading(size, [255, 0, 0, 255], scene), trees: new Fading(island.size, [255], scene) };
+    this.fades = { land: new Fading(size, [255, 255, 255, 0], scene), water: new Fading(size, [255, 0, 0, 0], scene), trees: new Fading(island.size, [255], scene) };
     this.trees = this.fades.trees.texture;
     const cells = new Set<number>();
     for (let t = 0; t < island.trees.length; t += TREE_STRIDE) {
@@ -93,15 +93,20 @@ export class LifeMap {
       const from = source[i];
       if (from > 0) water[i * 4] = 255 * Math.min(1, streamLeft(before, now, from));
       if (from !== 0) water[i * 4 + 1] = 255 * (from > 0 ? muddiness(before, now, from) : murkiness(before, now, -1 - from));
+      water[i * 4 + 3] = 255 * now.ash[i];
       water[i * 4 + 2] = 255 * reef[i] * (1 - now.coral[i]);
     }
     const m = Math.sqrt(now.soil.length);
     const n = m * ECO_SCALE;
-    this.stands.pass(year - this.year, (k) => {
+    const around = (k: number) => {
       const tree = this.wooded[k];
-      const i = ((((tree / n) | 0) / ECO_SCALE) | 0) * m + (((tree % n) / ECO_SCALE) | 0);
-      return (now.forest[i] + SPARSE) / (before.forest[i] + SPARSE);
-    });
+      return ((((tree / n) | 0) / ECO_SCALE) | 0) * m + (((tree % n) / ECO_SCALE) | 0);
+    };
+    this.stands.pass(
+      year - this.year,
+      (k) => (now.forest[around(k)] + SPARSE) / (before.forest[around(k)] + SPARSE),
+      (k) => (now.scorch[around(k)] === 1 ? fireSurvival(before.forest[around(k)]) : 1),
+    );
     this.year = year;
     const trees = this.fades.trees.goal;
     this.stands.size.forEach((v, k) => (trees[this.wooded[k]] = 255 * v));

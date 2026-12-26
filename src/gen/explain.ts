@@ -5,6 +5,10 @@ const total = (field: Float32Array) => field.reduce((a, b) => a + b, 0);
 
 /** Parte del agua habitual con la que un río deja de correr en la estación seca. */
 export const DRY_BED = 0.6;
+/** Ceniza a partir de la cual se nota en la tierra. */
+const ASH_FELT = 0.12;
+/** Cuánto mejora la tierra con toda la ceniza posible. */
+export const ASH_BOOST = 0.35;
 /** Agua por debajo de la cual no hay río, sino un hilo. */
 const TRICKLE = 8;
 
@@ -35,6 +39,7 @@ export function explain(before: LifeState, now: LifeState, cell: number): string
   const forestLeft = wooded ? now.forest[at] / before.forest[at] : 1;
 
   if (now.scorch[at] > 0.15) lines.push('Ha ardido hace poco');
+  if (now.ash[at] > ASH_FELT) lines.push('La ceniza abona la tierra, pero solo unos años');
   if (forestLeft < 0.85) {
     lines.push(`Queda el ${percent(forestLeft)} del bosque: ${
       soilLeft < 0.6 ? 'sin suelo donde enraizar, apenas vuelve'

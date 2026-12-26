@@ -122,6 +122,9 @@ class FoliagePlugin extends MaterialPluginBase {
           if (length(world0.xyz) > 0.34) {
             // Cada árbol tiene su propia vida, apuntada en la celda donde crece.
             ivec2 side = textureSize(treeMap, 0);
+            // Tras un fuego las copas quedan chamuscadas hasta que rebrotan.
+            float singed = textureLod(lifeMap, vec2(world3.x, 0.0 - world3.z) / ${WORLD.toFixed(1)} + 0.5, 0.0).a;
+            colorUpdated.rgb = mix(colorUpdated.rgb, vec3(0.30, 0.20, 0.12), smoothstep(0.1, 0.8, singed) * 0.88);
             size = texelFetch(treeMap, clamp(ivec2((vec2(world3.x, 0.0 - world3.z) / ${WORLD.toFixed(1)} + 0.5) * vec2(side - 1)), ivec2(0), side - 1), 0).r;
           } else {
             // Las matas bajas siguen al pasto: ralean a medida que falta.

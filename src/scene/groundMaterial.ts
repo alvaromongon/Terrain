@@ -8,7 +8,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { Scene } from '@babylonjs/core/scene';
-import { DRY_BED } from '../gen/explain';
+import { ASH_BOOST, DRY_BED } from '../gen/explain';
 import { FLOOD_RARE, FLOOD_SAFE, FLOOD_YEARLY } from '../gen/seasons';
 import { RIVER_CURRENT_SCALE, RIVER_FIELD_REACH, RIVER_FIELD_SCALE } from '../gen/hydrology';
 import type { Island } from '../gen/island';
@@ -238,7 +238,7 @@ ${shoreGlsl(this.size)}`,
 
         // Capa de suelo: de claro a oscuro cuanto mejor es la tierra; la excelente, además, punteada.
         if (coastState.w > 0.001) {
-        float worth = texture2D(landingMap, (cell + 0.5) / ${n}).a * life.b;
+        float worth = texture2D(landingMap, (cell + 0.5) / ${n}).a * life.b * (1.0 + ${ASH_BOOST.toFixed(2)} * wetLife.a);
         float soften = clamp(fwidth(worth), 0.004, 0.05);
         vec3 land = vec3(0.50, 0.48, 0.47);
         land = mix(land, vec3(0.95, 0.88, 0.70), smoothstep(-soften, soften, worth - ${SOIL_STEPS[0].toFixed(3)}));
