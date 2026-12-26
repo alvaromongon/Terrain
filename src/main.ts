@@ -112,7 +112,7 @@ function receiveLife({ year, state, report }: LifeMessage): void {
   if (!origin) for (const button of [play, ...tools]) button.disabled = false;
   origin ??= state;
   life = state;
-  view!.setLife(state);
+  view!.setLife(state, year);
   const share = (v: number) => (100 * v).toLocaleString('es', { maximumFractionDigits: 1 });
   const kept = (field: 'forest' | 'soil') => share(total(state[field]) / total(origin![field]));
   const event = !report ? ''

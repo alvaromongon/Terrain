@@ -1,12 +1,16 @@
+import { Constants } from '@babylonjs/core/Engines/constants';
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { Scene } from '@babylonjs/core/scene';
 import { ECO_SCALE, type LifeState } from '../gen/ecosystem';
 import { muddiness, murkiness, streamLeft } from '../gen/explain';
-import type { Island } from '../gen/island';
+import { TREE_STRIDE, type Island } from '../gen/island';
+import { Stands } from './stands';
 
 /** Segundos que tarda en verse un cambio. */
 const FADE = 0.5;
+/** Bosque tan ralo que sus cambios no cuentan. */
+const SPARSE = 0.06;
 /** Celdas a cada lado de un río que reciben sus valores: el cauce dibujado es más ancho que la línea. */
 const SPREAD = 4;
 
@@ -17,11 +21,15 @@ class Fading {
   private readonly shown: Float32Array;
   private readonly data: Uint8Array;
 
+  /** Un valor inicial por canal: cuatro, o uno solo. */
   constructor(size: number, start: readonly number[], scene: Scene) {
-    this.data = Uint8Array.from({ length: size * size * 4 }, (_, i) => start[i % 4]);
+    const channels = start.length;
+    this.data = Uint8Array.from({ length: size * size * channels }, (_, i) => start[i % channels]);
     this.shown = Float32Array.from(this.data);
     this.goal = this.shown.slice();
-    this.texture = RawTexture.CreateRGBATexture(this.data, size, size, scene, false, false, Texture.BILINEAR_SAMPLINGMODE);
+    const format = channels === 4 ? Constants.TEXTUREFORMAT_RGBA : Constants.TEXTUREFORMAT_R;
+    const sampling = channels === 4 ? Texture.BILINEAR_SAMPLINGMODE : Texture.NEAREST_SAMPLINGMODE;
+    this.texture = new RawTexture(this.data, size, size, format, scene, false, false, sampling);
     this.texture.wrapU = this.texture.wrapV = Texture.CLAMP_ADDRESSMODE;
   }
 
@@ -38,7 +46,13 @@ export class LifeMap {
   readonly land: RawTexture;
   /** R agua que queda en la seca, G barro en el río o en el mar y B coral muerto. */
   readonly water: RawTexture;
-  private readonly fades: { land: Fading; water: Fading };
+  /** Tamaño de los árboles, por celda de la malla base. */
+  readonly trees: RawTexture;
+  private readonly fades: { land: Fading; water: Fading; trees: Fading };
+  /** Celdas con árboles; los que comparten celda viven y mueren juntos. */
+  private readonly wooded: Int32Array;
+  private readonly stands: Stands;
+  private year = 0;
   private before: LifeState | null = null;
   /** De dónde toma cada celda sus valores de agua: una de río de la malla base, o `-1 - celda` de mar; 0 si no hay. */
   private readonly source: Int32Array;
@@ -48,7 +62,14 @@ export class LifeMap {
 
   constructor(island: Island, scene: Scene) {
     const size = island.size / ECO_SCALE;
-    this.fades = { land: new Fading(size, [255, 255, 255, 0], scene), water: new Fading(size, [255, 0, 0, 255], scene) };
+    this.fades = { land: new Fading(size, [255, 255, 255, 0], scene), water: new Fading(size, [255, 0, 0, 255], scene), trees: new Fading(island.size, [255], scene) };
+    this.trees = this.fades.trees.texture;
+    const cells = new Set<number>();
+    for (let t = 0; t < island.trees.length; t += TREE_STRIDE) {
+      cells.add((island.trees[t + 1] | 0) * island.size + (island.trees[t] | 0));
+    }
+    this.wooded = Int32Array.from(cells);
+    this.stands = new Stands(this.wooded.length);
     this.land = this.fades.land.texture;
     this.water = this.fades.water.texture;
     this.source = waterSources(island, size);
@@ -57,7 +78,7 @@ export class LifeMap {
   }
 
   /** El primer estado que llega es la referencia, y es lo que devuelve. */
-  set(now: LifeState): LifeState {
+  set(now: LifeState, year: number): LifeState {
     this.before ??= now;
     const { before, source, reef } = this;
     const [land, water] = [this.fades.land.goal, this.fades.water.goal];
@@ -65,7 +86,7 @@ export class LifeMap {
     const left = (a: number, b: number, slack: number) => 255 * Math.min(1, (b + slack) / (a + slack));
     for (let i = 0; i < now.soil.length; i++) {
       const cover = (s: LifeState) => Math.min(1, s.forest[i] + s.grass[i]);
-      land[i * 4] = left(before.forest[i], now.forest[i], 0.06);
+      land[i * 4] = left(before.forest[i], now.forest[i], SPARSE);
       land[i * 4 + 1] = left(cover(before), cover(now), 0.12);
       land[i * 4 + 2] = left(before.soil[i], now.soil[i], 0.05);
       land[i * 4 + 3] = 255 * now.scorch[i];
@@ -74,6 +95,16 @@ export class LifeMap {
       if (from !== 0) water[i * 4 + 1] = 255 * (from > 0 ? muddiness(before, now, from) : murkiness(before, now, -1 - from));
       water[i * 4 + 2] = 255 * reef[i] * (1 - now.coral[i]);
     }
+    const m = Math.sqrt(now.soil.length);
+    const n = m * ECO_SCALE;
+    this.stands.pass(year - this.year, (k) => {
+      const tree = this.wooded[k];
+      const i = ((((tree / n) | 0) / ECO_SCALE) | 0) * m + (((tree % n) / ECO_SCALE) | 0);
+      return (now.forest[i] + SPARSE) / (before.forest[i] + SPARSE);
+    });
+    this.year = year;
+    const trees = this.fades.trees.goal;
+    this.stands.size.forEach((v, k) => (trees[this.wooded[k]] = 255 * v));
     this.left = FADE;
     return before;
   }
@@ -84,6 +115,7 @@ export class LifeMap {
     this.left -= dt;
     this.fades.land.approach(step);
     this.fades.water.approach(step);
+    this.fades.trees.approach(step);
   }
 }
 

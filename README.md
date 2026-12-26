@@ -68,7 +68,7 @@ Se calculan al generar la isla (`src/gen/seasons.ts`), así que el juego puede u
 - El barro se queda unos años en los cauces y en la laguna, enturbia el agua y ahoga el coral, que tarda décadas en volver.
 - El bosque avanza desde donde ya lo hay; el pasto ocupa enseguida lo libre, y seco arde.
 
-Sin tocarla, la isla se mantiene estable durante siglos, con años secos e incendios. Al talar o quemar, una ladera suave se recupera en menos de un siglo y una empinada queda marcada. Aguas abajo, el río baja primero turbio y después, en la seca, con menos agua; si pierde más de un 40 %, se corta. Las relaciones son reales; las cifras están ajustadas para que se vean en décadas. Se calcula en el worker, después de enseñar la isla. `src/gen/explain.ts` cuenta con palabras qué ha cambiado en cada sitio y por qué.
+Sin tocarla, la isla se mantiene estable durante siglos, con años secos e incendios. Al talar o quemar, una ladera suave se recupera en menos de un siglo y una empinada queda marcada. Aguas abajo, el río baja primero turbio y después, en la seca, con menos agua; si pierde más de un 40 %, se corta. Las relaciones son reales; las cifras están ajustadas para que se vean en décadas. Se calcula en el worker, después de enseñar la isla. El ecosistema calcula cuánto bosque queda en cada zona, no árboles sueltos: `src/scene/stands.ts` decide cuáles faltan, y cada uno crece, se mantiene o muere, sin encoger nunca. `src/gen/explain.ts` cuenta con palabras qué ha cambiado en cada sitio y por qué.
 
 Cambiar de estación no regenera nada: el material del suelo interpola entre estados.
 

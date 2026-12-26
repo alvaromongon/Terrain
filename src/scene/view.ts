@@ -103,7 +103,7 @@ export class IslandView {
     // La textura la libera el material del suelo, como las demás.
     this.life = new LifeMap(island, this.scene);
     this.terrain = new Terrain(island, chunks, this.season, shore, this.life, this.scene, request);
-    this.vegetation = new Vegetation(island, this.season, this.life.land, this.scene);
+    this.vegetation = new Vegetation(island, this.season, this.life, this.scene);
     this.water = createWater(island, this.season, shore, this.life.water, this.scene, this.sun);
     this.smoke = createSmoke(island, this.scene);
     this.lines = createMapLines(island, () => this.camera.levels, this.scene);
@@ -112,9 +112,9 @@ export class IslandView {
   }
 
   /** Enseña cómo está el ecosistema; el primero que llega es la referencia. */
-  setLife(state: LifeState): void {
+  setLife(state: LifeState, year: number): void {
     if (!this.life) return;
-    const before = this.life.set(state);
+    const before = this.life.set(state, year);
     this.labels.setRivers((cell) => streamLeft(before, state, cell) >= DRY_BED);
   }
 
