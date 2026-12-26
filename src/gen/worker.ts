@@ -6,7 +6,8 @@ export type WorkerRequest =
   | { type: 'island'; seed: number; size: number }
   | { type: 'chunk'; cx: number; cy: number; level: number }
   | { type: 'year' }
-  | { type: 'disturb'; kind: Disturbance; x: number; y: number; radius: number };
+  | { type: 'disturb'; kind: Disturbance; x: number; y: number; radius: number }
+  | { type: 'undo' };
 
 /** Cómo está el ecosistema; `report` falta en el año 0 y justo después de alterarlo. */
 export interface LifeMessage {
@@ -14,7 +15,12 @@ export interface LifeMessage {
   year: number;
   state: LifeState;
   report?: Year;
+  /** Qué lo ha cambiado. */
+  change: LifeChange;
+  /** Alteraciones que aún se pueden deshacer. */
+  undos: number;
 }
+export type LifeChange = 'start' | 'year' | 'disturb' | 'undo';
 export interface ChunkMessage {
   type: 'chunk';
   cx: number;
@@ -38,9 +44,9 @@ const buffers = ({ geometry: g }: ChunkMessage) => [
   g.positions.buffer, g.normals.buffer, g.uvs.buffer, g.indices.buffer,
 ];
 
-function tell(report?: Year): void {
+function tell(change: LifeChange, report?: Year): void {
   const state = ecosystem.state();
-  const message: LifeMessage = { type: 'life', year: ecosystem.year, state, report };
+  const message: LifeMessage = { type: 'life', year: ecosystem.year, state, report, change, undos: ecosystem.undos };
   self.postMessage(message, { transfer: Object.values(state).map((field: Float32Array<ArrayBuffer>) => field.buffer) });
 }
 
@@ -51,12 +57,17 @@ self.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
     return;
   }
   if (data.type === 'year') {
-    tell(ecosystem.step());
+    tell('year', ecosystem.step());
     return;
   }
   if (data.type === 'disturb') {
     ecosystem.disturb(data.kind, data.x, data.y, data.radius);
-    tell();
+    tell('disturb');
+    return;
+  }
+  if (data.type === 'undo') {
+    ecosystem.undo();
+    tell('undo');
     return;
   }
   const start = performance.now();
@@ -97,5 +108,5 @@ self.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
     ],
   });  // La isla ya se ve: ahora se deja asentar el ecosistema.
   ecosystem = settle();
-  tell();
+  tell('start');
 };

@@ -7,16 +7,16 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
 import { SUN, type Island } from '../gen/island';
 import { MapCamera } from './camera';
-import { seaLevel, surfaceAt, toGridX, toGridY, WORLD } from './space';
+import { seaLevel, surfaceAt, toGridX, toGridY, toWorldX, toWorldZ, WORLD } from './space';
 import type { Season } from '../gen/seasons';
 import type { SeasonState } from './groundMaterial';
-import type { ChunkMessage } from '../gen/worker';
+import type { ChunkMessage, LifeChange } from '../gen/worker';
 import { AdaptiveResolution } from './quality';
 import { Labels } from './labels';
 import { Terrain, type ChunkRequester } from './terrain';
 import { Vegetation } from './vegetation';
 import { DRY_BED, streamLeft } from '../gen/explain';
-import type { LifeState } from '../gen/ecosystem';
+import type { Disturbance, LifeState } from '../gen/ecosystem';
 import { LifeMap } from './lifeMap';
 import { createClouds } from './clouds';
 import { createShoreMaps } from './shore';
@@ -25,7 +25,9 @@ import { createSmoke } from './smoke';
 import { createSky, createWater } from './water';
 
 /** Segundos que tarda cada cambio. */
-const TRANSITION: SeasonState = { dry: 1.6, flood: 1.6, risk: 0.25, tide: 3, landing: 0.25, soil: 0.4 };
+/** Lo que cambia poco a poco; la zona señalada, en cambio, salta. */
+type Gradual = Omit<SeasonState, 'aim'>;
+const TRANSITION: Gradual = { dry: 1.6, flood: 1.6, risk: 0.25, tide: 3, landing: 0.25, soil: 0.4 };
 
 export class IslandView {
   readonly engine: Engine;
@@ -42,8 +44,8 @@ export class IslandView {
   private lines: Mesh | null = null;
   private clouds: Mesh | null = null;
   /** Lo que se ve ahora y a dónde se dirige: las estaciones cambian poco a poco. */
-  private readonly season: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0, soil: 0 };
-  private readonly goal: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0, soil: 0 };
+  private readonly season: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0, soil: 0, aim: { x: 0, z: 0, radius: 0, kind: 0 } };
+  private readonly goal: Gradual = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0, soil: 0 };
   private readonly lights: { sun: DirectionalLight; sky: HemisphericLight };
   private readonly labels: Labels;
   private readonly quality: AdaptiveResolution;
@@ -112,10 +114,20 @@ export class IslandView {
   }
 
   /** Enseña cómo está el ecosistema; el primero que llega es la referencia. */
-  setLife(state: LifeState, year: number): void {
+  setLife(state: LifeState, year: number, change: LifeChange): void {
     if (!this.life) return;
-    const before = this.life.set(state, year);
+    const before = this.life.set(state, year, change);
     this.labels.setRivers((cell) => streamLeft(before, state, cell) >= DRY_BED);
+  }
+
+  /** Señala lo que se va a talar o quemar en un punto de la pantalla; sin tipo, deja de señalar. */
+  aim(kind: Disturbance | null, px = 0, py = 0, radius = 0): void {
+    const cell = kind && this.cellAt(px, py);
+    const { aim } = this.season;
+    aim.kind = 0;
+    if (cell == null || !this.island || this.island.height[cell] <= 0) return;
+    const n = this.island.size;
+    Object.assign(aim, { x: toWorldX(cell % n, n), z: toWorldZ((cell / n) | 0, n), radius: (radius * WORLD) / (n - 1), kind: kind === 'fell' ? 1 : 2 });
   }
 
   setSeason(season: Season): void {
@@ -132,7 +144,7 @@ export class IslandView {
   }
 
   private advanceSeason(dt: number): void {
-    for (const key of Object.keys(TRANSITION) as (keyof SeasonState)[]) {
+    for (const key of Object.keys(TRANSITION) as (keyof Gradual)[]) {
       const step = dt / TRANSITION[key];
       const gap = this.goal[key] - this.season[key];
       this.season[key] += Math.min(step, Math.max(-step, gap));

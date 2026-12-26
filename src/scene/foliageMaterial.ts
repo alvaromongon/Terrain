@@ -61,14 +61,16 @@ class FoliagePlugin extends MaterialPluginBase {
   }
   override getUniforms() {
     return {
-      ubo: [{ name: 'windTime', size: 1, type: 'float' }, { name: 'plantEye', size: 3, type: 'vec3' }, { name: 'plantGrowth', size: 1, type: 'float' }],
-      vertex: 'uniform float windTime; uniform vec3 plantEye; uniform float plantGrowth;',
+      ubo: [{ name: 'windTime', size: 1, type: 'float' }, { name: 'plantEye', size: 3, type: 'vec3' }, { name: 'plantGrowth', size: 1, type: 'float' }, { name: 'plantAim', size: 4, type: 'vec4' }],
+      vertex: 'uniform float windTime; uniform vec3 plantEye; uniform float plantGrowth; uniform vec4 plantAim;',
     };
   }
   override bindForSubMesh(uniforms: UniformBuffer, scene: Scene): void {
     uniforms.updateVector3('plantEye', scene.activeCamera!.globalPosition);
     // La capa de suelo encoge las plantas: lo que se quiere ver está debajo.
     uniforms.updateFloat('plantGrowth', 1 - 0.72 * this.season.soil);
+    const { aim } = this.season;
+    uniforms.updateFloat4('plantAim', aim.x, aim.z, aim.radius, aim.kind);
     uniforms.updateFloat('windTime', (performance.now() / 1000) % 3600);
     uniforms.setTexture('leafNoise', this.noise);
     uniforms.setTexture('leafSprig', this.leaves);
@@ -133,6 +135,9 @@ class FoliagePlugin extends MaterialPluginBase {
             size = smoothstep(turn, turn + 0.15, left);
           }
           positionUpdated *= plantGrowth * size;
+          if (plantAim.w > 0.5 && distance(world3.xz, plantAim.xy) < plantAim.z) {
+            colorUpdated.rgb = mix(colorUpdated.rgb, plantAim.w > 1.5 ? vec3(1.0, 0.36, 0.18) : vec3(1.0, 0.80, 0.30), 0.55);
+          }
         }
         #endif`,
         CUSTOM_VERTEX_UPDATE_WORLDPOS: `

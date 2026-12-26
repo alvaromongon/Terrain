@@ -5,6 +5,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import { ECO_SCALE, fireSurvival, type LifeState } from '../gen/ecosystem';
 import { muddiness, murkiness, streamLeft } from '../gen/explain';
 import { TREE_STRIDE, type Island } from '../gen/island';
+import type { LifeChange } from '../gen/worker';
 import { Stands } from './stands';
 
 /** Segundos que tarda en verse un cambio. */
@@ -78,7 +79,7 @@ export class LifeMap {
   }
 
   /** El primer estado que llega es la referencia, y es lo que devuelve. */
-  set(now: LifeState, year: number): LifeState {
+  set(now: LifeState, year: number, change: LifeChange): LifeState {
     this.before ??= now;
     const { before, source, reef } = this;
     const [land, water] = [this.fades.land.goal, this.fades.water.goal];
@@ -102,6 +103,8 @@ export class LifeMap {
       const tree = this.wooded[k];
       return ((((tree / n) | 0) / ECO_SCALE) | 0) * m + (((tree % n) / ECO_SCALE) | 0);
     };
+    if (change === 'disturb') this.stands.save();
+    if (change === 'undo') this.stands.undo();
     this.stands.pass(
       year - this.year,
       (k) => (now.forest[around(k)] + SPARSE) / (before.forest[around(k)] + SPARSE),

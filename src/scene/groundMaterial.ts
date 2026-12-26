@@ -30,6 +30,8 @@ export interface SeasonState {
   landing: number;
   /** Capa de calidad del suelo. */
   soil: number;
+  /** Zona señalada para talar (1) o quemar (2), en unidades de escena; 0 si no hay. */
+  aim: { x: number; z: number; radius: number; kind: number };
 }
 
 /** Añade al suelo grano cercano y ríos con corriente, y lo que cambia con las estaciones. */
@@ -57,12 +59,13 @@ class GroundPlugin extends MaterialPluginBase {
   }
   override getUniforms() {
     return { 
-      ubo: [{ name: 'groundState', size: 4, type: 'vec4' }, { name: 'coastState', size: 4, type: 'vec4' }],
-      fragment: 'uniform vec4 groundState; uniform vec4 coastState;',
+      ubo: [{ name: 'groundState', size: 4, type: 'vec4' }, { name: 'coastState', size: 4, type: 'vec4' }, { name: 'aimState', size: 4, type: 'vec4' }],
+      fragment: 'uniform vec4 groundState; uniform vec4 coastState; uniform vec4 aimState;',
     };
   }
   override bindForSubMesh(uniforms: UniformBuffer): void {
-    const { dry, flood, risk, tide, landing, soil } = this.season;
+    const { dry, flood, risk, tide, landing, soil, aim } = this.season;
+    uniforms.updateFloat4('aimState', aim.x, aim.z, aim.radius, aim.kind);
     uniforms.updateFloat4('groundState', surfTime(), dry, flood, risk);
     uniforms.updateFloat4('coastState', seaLevel(tide), landing, 1 - tide, soil);
     for (const name of SAMPLERS) uniforms.setTexture(name, this.textures[name]);
@@ -249,6 +252,14 @@ ${shoreGlsl(this.size)}`,
         float seeds = mix(1.0 - smoothstep(0.35, 0.5, length(stipple)), 0.2, smoothstep(0.5, 1.2, px));
         land = mix(land, mix(vec3(0.05, 0.36, 0.20), vec3(0.75, 0.95, 0.55), seeds), smoothstep(-soften, soften, worth - ${SOIL_STEPS[3].toFixed(3)}));
         baseColor.rgb = mix(baseColor.rgb, land, coastState.w * 0.9 * shore * (1.0 - river) * (1.0 - flooded * 0.7));
+        }
+
+        // Lo que se va a talar o quemar: borde nítido y un velo dentro.
+        if (aimState.w > 0.5) {
+        float off = length(gp - aimState.xy) - aimState.z;
+        float line = max(length(fwidth(gp)) * 1.5, 0.12);
+        vec3 mark = aimState.w > 1.5 ? vec3(1.0, 0.36, 0.18) : vec3(1.0, 0.80, 0.30);
+        baseColor.rgb = mix(baseColor.rgb, mark, max(0.3 * step(off, 0.0), 1.0 - smoothstep(line * 0.5, line, abs(off))));
         }
 
         // Capa de riesgo: anual en liso, excepcional a rayas, para no depender solo del color.

@@ -37,6 +37,18 @@ describe('árboles', () => {
     expect(stands.size.every((v) => v === 1)).toBe(true);
   });
 
+  it('deshacer devuelve los mismos árboles, con su edad', () => {
+    const stands = new Stands(COUNT);
+    for (const left of [0.3, 1, 1, 1]) stands.pass(1, () => left);
+    const before = stands.size.slice();
+    stands.save();
+    stands.pass(0, () => 1, () => 0.2);
+    expect(standing(stands.size)).toBeLessThan(standing(before));
+    stands.undo();
+    stands.pass(0, () => 1);
+    expect(stands.size).toEqual(before);
+  });
+
   it('al talar caen casi todos, y vuelven poco a poco hasta estar todos', () => {
     const years = live([1, 0.08, ...Array.from({ length: 120 }, (_, y) => Math.min(1, 0.08 + y / 80))]);
     expect(standing(years[1])).toBeLessThan(COUNT * 0.12);

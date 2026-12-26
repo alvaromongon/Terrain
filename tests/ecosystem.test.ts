@@ -133,6 +133,32 @@ describe('alterar la isla', () => {
   });
 });
 
+describe('deshacer', () => {
+  it('deja la isla como estaba, paso a paso, y el futuro no lo nota', () => {
+    const [eco, wild] = [settled(), settled()];
+    run(eco, 3);
+    run(wild, 3);
+    eco.disturb('fell', SIZE / 2, SIZE / 2, 20);
+    const once = eco.state();
+    eco.disturb('burn', SIZE / 2, SIZE / 2, 20);
+    expect(eco.undos).toBe(2);
+    eco.undo();
+    expect(eco.state()).toEqual(once);
+    eco.undo();
+    expect(eco.undos).toBe(0);
+    eco.undo();
+    expect(run(eco, 10)).toEqual(run(wild, 10));
+    expect(eco.state()).toEqual(wild.state());
+  });
+
+  it('cuando pasa el año ya no hay vuelta atrás', () => {
+    const eco = settled();
+    eco.disturb('fell', SIZE / 2, SIZE / 2, 20);
+    eco.step();
+    expect(eco.undos).toBe(0);
+  });
+});
+
 describe('fuego', () => {
   /** La misma ladera, quemada cada `every` años durante 80, frente a sin tocar. */
   const regime = (every: number, slope: number) => {
