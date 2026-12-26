@@ -7,6 +7,7 @@ import type { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { LifeMap } from './lifeMap';
 import type { SeasonState } from './groundMaterial';
 import { WORLD } from './space';
 import type { Scene } from '@babylonjs/core/scene';
@@ -40,7 +41,7 @@ export const FAR_NORMAL = 'farNormal';
 export const FAR_COLOR = 'farColor';
 
 class FoliagePlugin extends MaterialPluginBase {
-  constructor(material: Material, private readonly season: SeasonState, private readonly life: RawTexture, private readonly noise: RawTexture, private readonly leaves: DynamicTexture) {
+  constructor(material: Material, private readonly season: SeasonState, private readonly life: LifeMap, private readonly noise: RawTexture, private readonly leaves: DynamicTexture) {
     super(material, 'Foliage', 200, { FOLIAGE: true }, false);
     this._pluginManager._addPlugin(this);
     this._enable(true);
@@ -53,7 +54,7 @@ class FoliagePlugin extends MaterialPluginBase {
     return this.noise.isReady() && this.leaves.isReady();
   }
   override getSamplers(samplers: string[]): void {
-    samplers.push('leafNoise', 'leafSprig', 'lifeMap');
+    samplers.push('leafNoise', 'leafSprig', 'lifeMap', 'treeMap');
   }
   override getAttributes(attributes: string[]): void {
     attributes.push('uv', FAR, FAR_NORMAL, FAR_COLOR);
@@ -71,11 +72,14 @@ class FoliagePlugin extends MaterialPluginBase {
     uniforms.updateFloat('windTime', (performance.now() / 1000) % 3600);
     uniforms.setTexture('leafNoise', this.noise);
     uniforms.setTexture('leafSprig', this.leaves);
-    uniforms.setTexture('lifeMap', this.life);
+    uniforms.setTexture('lifeMap', this.life.land);
+    uniforms.setTexture('treeMap', this.life.trees);
   }
   override dispose(): void {
     this.noise.dispose();
     this.leaves.dispose();
+    // Solo la usan las plantas; las demás de `life` las libera el suelo.
+    this.life.trees.dispose();
   }
 
   override getCustomCode(shader: string): Record<string, string> {
@@ -86,6 +90,7 @@ class FoliagePlugin extends MaterialPluginBase {
         attribute vec2 uv;
         #endif
         uniform sampler2D lifeMap;
+        uniform sampler2D treeMap;
         attribute vec4 far;
         attribute vec3 farNormal;
         attribute vec3 farColor;
@@ -113,12 +118,18 @@ class FoliagePlugin extends MaterialPluginBase {
           colorUpdated.rgb = mix(colorUpdated.rgb, farColor, away);
         }
         if (color.a < 1.5) {
-          // Cada planta aguanta hasta que falta su parte del bosque; al volver, crece poco a poco.
-          // Las bajas viven del pasto y las altas, del bosque: se distinguen por la escala.
-          vec4 life = textureLod(lifeMap, vec2(world3.x, 0.0 - world3.z) / ${WORLD.toFixed(1)} + 0.5, 0.0);
-          float left = length(world0.xyz) > 0.34 ? life.r : life.g;
-          float turn = fract(sin(dot(world3.xz, vec2(39.3468, 11.135))) * 24634.6345) * 0.85;
-          positionUpdated *= plantGrowth * smoothstep(turn, turn + 0.15, left);
+          float size;
+          if (length(world0.xyz) > 0.34) {
+            // Cada árbol tiene su propia vida, apuntada en la celda donde crece.
+            ivec2 side = textureSize(treeMap, 0);
+            size = texelFetch(treeMap, clamp(ivec2((vec2(world3.x, 0.0 - world3.z) / ${WORLD.toFixed(1)} + 0.5) * vec2(side - 1)), ivec2(0), side - 1), 0).r;
+          } else {
+            // Las matas bajas siguen al pasto: ralean a medida que falta.
+            float left = textureLod(lifeMap, vec2(world3.x, 0.0 - world3.z) / ${WORLD.toFixed(1)} + 0.5, 0.0).g;
+            float turn = fract(sin(dot(world3.xz, vec2(39.3468, 11.135))) * 24634.6345) * 0.85;
+            size = smoothstep(turn, turn + 0.15, left);
+          }
+          positionUpdated *= plantGrowth * size;
         }
         #endif`,
         CUSTOM_VERTEX_UPDATE_WORLDPOS: `
@@ -230,7 +241,7 @@ function sprigTexture(scene: Scene): DynamicTexture {
   return texture;
 }
 
-export function createFoliageMaterial(season: SeasonState, life: RawTexture, scene: Scene): StandardMaterial {
+export function createFoliageMaterial(season: SeasonState, life: LifeMap, scene: Scene): StandardMaterial {
   const material = new StandardMaterial('trees', scene);
   material.specularColor = Color3.Black();
   // Las láminas de hojas se ven por los dos lados.

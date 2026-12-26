@@ -5,9 +5,9 @@ import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder'
 import { CreateIcoSphere } from '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
-import type { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
 import type { Plane } from '@babylonjs/core/Maths/math.plane';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { LifeMap } from './lifeMap';
 import type { Scene } from '@babylonjs/core/scene';
 import { Biome } from '../gen/biomes';
 import { riverDistance } from '../gen/hydrology';
@@ -86,7 +86,7 @@ export class Vegetation {
   private readonly loaded = new Map<Mesh, string>();
   private dryness = 0;
 
-  constructor(private readonly island: Island, season: SeasonState, life: RawTexture, scene: Scene) {
+  constructor(private readonly island: Island, season: SeasonState, life: LifeMap, scene: Scene) {
     this.ground = new DetailedGround(island);
     this.material = createFoliageMaterial(season, life, scene);
     const round = crown(scene, 0.68, 0.95, [0.04, 0.95, 0.03], [0.27, 0.45, 0.19]);
