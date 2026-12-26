@@ -1,4 +1,3 @@
-import type { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
 import '@babylonjs/core/Engines/Extensions/engine.dynamicTexture';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
@@ -10,6 +9,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import { Tree, TREE_STRIDE, type Island } from '../gen/island';
 import type { ChunkMessage } from '../gen/worker';
 import { LEVELS, levelFor } from './chunks';
+import type { LifeMap } from './lifeMap';
 import { createGroundMaterial, type SeasonState } from './groundMaterial';
 import type { ShoreMaps } from './shore';
 
@@ -37,7 +37,7 @@ export class Terrain {
     messages: ChunkMessage[],
     season: SeasonState,
     shore: ShoreMaps,
-    life: RawTexture,
+    life: LifeMap,
     private readonly scene: Scene,
     private readonly request: ChunkRequester,
   ) {

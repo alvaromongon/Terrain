@@ -63,11 +63,12 @@ Se calculan al generar la isla (`src/gen/seasons.ts`), así que el juego puede u
 `src/gen/ecosystem.ts` hace pasar los años sobre la isla generada, con la mitad de detalle. Son pocas piezas que se influyen:
 
 - La cubierta vegetal ayuda a que la lluvia cale; esa agua alimenta los arroyos en la seca.
-- Donde el suelo queda desnudo, la lluvia lo arrastra, más cuanto más empinado, y llega al mar como barro.
+- Donde el suelo queda desnudo, la lluvia lo arrastra, más cuanto más empinado, y baja por los ríos hasta el mar.
 - El suelo guarda la humedad de la que viven las plantas, y el bosque crea suelo.
+- El barro se queda unos años en los cauces y en la laguna, enturbia el agua y ahoga el coral, que tarda décadas en volver.
 - El bosque avanza desde donde ya lo hay; el pasto ocupa enseguida lo libre, y seco arde.
 
-Sin tocarla, la isla se mantiene estable durante siglos, con años secos e incendios. Al talar o quemar, una ladera suave se recupera en menos de un siglo y una empinada queda marcada. Las relaciones son reales; las cifras están ajustadas para que se vean en décadas. Se calcula en el worker, después de enseñar la isla. `src/gen/explain.ts` cuenta con palabras qué ha cambiado en cada sitio y por qué.
+Sin tocarla, la isla se mantiene estable durante siglos, con años secos e incendios. Al talar o quemar, una ladera suave se recupera en menos de un siglo y una empinada queda marcada. Aguas abajo, el río baja primero turbio y después, en la seca, con menos agua; si pierde más de un 40 %, se corta. Las relaciones son reales; las cifras están ajustadas para que se vean en décadas. Se calcula en el worker, después de enseñar la isla. `src/gen/explain.ts` cuenta con palabras qué ha cambiado en cada sitio y por qué.
 
 Cambiar de estación no regenera nada: el material del suelo interpola entre estados.
 

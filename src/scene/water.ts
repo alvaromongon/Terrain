@@ -47,6 +47,7 @@ uniform float time;
 uniform sampler2D depthMap;
 uniform sampler2D shoreMap;
 uniform sampler2D foamMap;
+uniform sampler2D waterLife;
 // x: altura del mar en la escena; y: lo que ha bajado, en la escala de depthMap; z: lo mismo, de 0 a 1.
 uniform vec3 sea;
 ${SKY}
@@ -86,6 +87,11 @@ void main() {
   vec3 shallow = vec3(0.24, 0.74, 0.72), mid = vec3(0.06, 0.47, 0.58), deep = vec3(0.03, 0.21, 0.38);
   vec3 water = mix(shallow, mid, smoothstep(0.0, 0.28, depth));
   water = mix(water, deep, smoothstep(0.2, 1.0, depth));
+
+  // Barro de los ríos: penachos irregulares que tapan el fondo.
+  float murk = texture2D(waterLife, vec2(uv.x, 1.0 - uv.y)).g * inside;
+  murk = smoothstep(0.02, 0.75, murk * (0.75 + 0.5 * noise(vPos.xz * 0.35 + time * 0.04)));
+  water = mix(water, mix(vec3(0.62, 0.47, 0.29), vec3(0.36, 0.42, 0.34), smoothstep(0.1, 0.7, depth)), murk * 0.85);
 
   float fresnel = 0.03 + 0.75 * pow(1.0 - max(dot(n, view), 0.0), 5.0);
   vec3 r = reflect(-view, n);
@@ -130,6 +136,7 @@ void main() {
 
   // En el borde el agua es una película transparente sobre la arena.
   float alpha = max(mix(0.08, 0.42, smoothstep(0.0, 0.03, depth)), smoothstep(0.0, 0.24, depth));
+  alpha = max(alpha, murk * 0.85 * smoothstep(0.0, 0.03, depth));
   alpha = max(max(alpha, foam), fresnel * smoothstep(0.0, 0.02, depth)) * mix(0.3, 1.0, afloat);
   color = mix(color, skyColor(vec3(0.0)), smoothstep(400.0, 1500.0, dist));
   gl_FragColor = vec4(color, alpha);
@@ -169,12 +176,12 @@ export function createSky(scene: Scene, sun: Vector3): Mesh {
   return sky;
 }
 
-export function createWater(island: Island, state: Tide, shore: ShoreMaps, scene: Scene, sun: Vector3): Mesh {
+export function createWater(island: Island, state: Tide, shore: ShoreMaps, life: RawTexture, scene: Scene, sun: Vector3): Mesh {
   const water = CreateGround('water', { width: 4000, height: 4000 }, scene);
   const material = new ShaderMaterial('water', scene, { vertex: 'water', fragmentSource: waterFragment(island.size) }, {
     attributes: ['position'],
     uniforms: ['viewProjection', 'eye', 'sun', 'time', 'sea'],
-    samplers: ['depthMap', 'shoreMap', 'foamMap'],
+    samplers: ['depthMap', 'shoreMap', 'foamMap', 'waterLife'],
     needAlphaBlending: true,
   });
   material.setVector3('sun', sun);
@@ -182,6 +189,7 @@ export function createWater(island: Island, state: Tide, shore: ShoreMaps, scene
   material.setTexture('depthMap', depth);
   material.setTexture('shoreMap', shore.shoreMap);
   material.setTexture('foamMap', shore.foamMap);
+  material.setTexture('waterLife', life);
   material.onBindObservable.add(() => {
     material.getEffect().setVector3('eye', scene.activeCamera!.globalPosition).setFloat('time', surfTime())
       .setFloat3('sea', seaLevel(state.tide), ((1 - state.tide) * TIDE_RANGE) / DEPTH_SCALE, 1 - state.tide);

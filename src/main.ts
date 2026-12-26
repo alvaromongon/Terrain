@@ -7,7 +7,7 @@ import { soilLevel, type SoilLevel } from './gen/soil';
 import { fineAshAt, oldLavaAt, type Volcanism } from './gen/volcanoes';
 import { FLOOD_YEARLY, floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
 import { ECO_SCALE, type Disturbance, type LifeState } from './gen/ecosystem';
-import { explain } from './gen/explain';
+import { DRY_BED, explain, streamLeft } from './gen/explain';
 import { islandName } from './names';
 import { IslandView } from './scene/view';
 
@@ -69,7 +69,7 @@ function load(text: string, replace = false): void {
 }
 
 /** Milisegundos entre año y año mientras pasa el tiempo. */
-const YEAR_PACE = 280;
+const YEAR_PACE = 400;
 /** Radio de una tala o un incendio, en celdas: algo menos de un kilómetro. */
 const REACH = 11;
 const news = $('news');
@@ -113,12 +113,13 @@ function receiveLife({ year, state, report }: LifeMessage): void {
   origin ??= state;
   life = state;
   view!.setLife(state);
-  const kept = (field: 'forest' | 'soil') => (100 * total(state[field]) / total(origin![field])).toLocaleString('es', { maximumFractionDigits: 1 });
+  const share = (v: number) => (100 * v).toLocaleString('es', { maximumFractionDigits: 1 });
+  const kept = (field: 'forest' | 'soil') => share(total(state[field]) / total(origin![field]));
   const event = !report ? ''
     : report.rain < 0.65 ? ' · año muy seco'
     : report.burnt > 0.08 ? ' · grandes incendios'
     : report.rain > 1.1 ? ' · año lluvioso' : '';
-  news.textContent = `Año ${year}${event}\nBosque ${kept('forest')} % · suelo ${kept('soil')} %`;
+  news.textContent = `Año ${year}${event}\nBosque ${kept('forest')} % · suelo ${kept('soil')} % · coral ${share(report?.coral ?? 1)} %`;
   if (!report) return;
   waiting = false;
   timer = window.setTimeout(nextYear, YEAR_PACE);
@@ -175,9 +176,10 @@ const ZONE_NAME: Record<SeaZone, string> = {
 };
 
 function seaReport(island: Island, cell: number): string {
-  if (island.height[cell] > -TIDE_RANGE) return 'Al descubierto con marea baja';
-  if (navigable(island, true)[cell]) return 'Navegable con cualquier marea';
-  return navigable(island, false)[cell] ? 'Navegable solo con marea alta' : 'Las canoas no pueden pasar';
+  const passage = island.height[cell] > -TIDE_RANGE ? 'Al descubierto con marea baja'
+    : navigable(island, true)[cell] ? 'Navegable con cualquier marea'
+    : navigable(island, false)[cell] ? 'Navegable solo con marea alta' : 'Las canoas no pueden pasar';
+  return [passage, ...(origin && life ? explain(origin, life, cell) : [])].join('\n');
 }
 
 const FLOOD_TEXT: Record<FloodLevel, string> = {
@@ -214,13 +216,14 @@ function soilReport({ fertility, flood, volcanoes, size }: Island, cell: number)
 /** Lo que importa para asentarse: altura, suelo, crecidas y agua en la estación seca. */
 function siteReport(island: Island, cell: number): string {
   const h = island.height[cell];
-  const water = (permanentWaterDistance(island, cell) * MAP_KM) / island.size;
+  const runs = (river: number) => !origin || !life || streamLeft(origin, life, river) >= DRY_BED;
+  const water = (permanentWaterDistance(island, cell, runs) * MAP_KM) / island.size;
   const distance = water < 0.1 ? 'aquí mismo' : `a ${water.toLocaleString('es', { maximumFractionDigits: 1 })} km`;
   return [
     `${Math.round(h * PEAK_METERS)} m · ${Math.round(temperature(h))} °C de media`,
     soilReport(island, cell),
     FLOOD_TEXT[floodLevel(island, cell)],
-    ...(origin && life ? explain(origin, life, lifeCell(island, cell)) : []),
+    ...(origin && life ? explain(origin, life, cell) : []),
     `Agua todo el año ${distance}`,
     ...(isCoast(island, cell) ? [LANDING_TEXT[island.landing[cell] as Landing]] : []),
   ].join('\n');
@@ -263,6 +266,9 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-turn]')
 }
 
 $('north').addEventListener('click', () => view?.camera.faceNorth());
+
+// La ayuda sobra en cuanto se empieza a navegar.
+for (const type of ['pointerdown', 'wheel']) canvas.addEventListener(type, () => ($('help').hidden = true), { once: true, passive: true });
 
 // Un clic sin arrastre consulta el terreno.
 let down = { x: 0, y: 0 };

@@ -99,13 +99,17 @@ export function floodLevel(island: Pick<Island, 'flood'>, cell: number): FloodLe
 }
 
 /** Distancia en celdas al agua dulce más cercana que no se seca. */
-export function permanentWaterDistance({ rivers, size: n }: Pick<Island, 'rivers' | 'size'>, cell: number): number {
+export function permanentWaterDistance(
+  { rivers, size: n }: Pick<Island, 'rivers' | 'size'>,
+  cell: number,
+  runs: (river: number) => boolean = () => true,
+): number {
   const x = cell % n;
   const y = (cell / n) | 0;
   let best = Infinity;
-  for (const { points, permanent } of rivers) {
+  for (const { points, permanent, cells } of rivers) {
     for (let k = 0; k < permanent.length - 1; k++) {
-      if (!permanent[k]) continue;
+      if (!permanent[k] || !runs(cells[k])) continue;
       const dx = points[k * 3] - x;
       const dy = points[k * 3 + 1] - y;
       best = Math.min(best, dx * dx + dy * dy);
