@@ -26,6 +26,39 @@ export function muddiness(before: LifeState, now: LifeState, cell: number): numb
 export const murkiness = (before: LifeState, now: LifeState, at: number) =>
   Math.min(1, Math.max(0, now.mud[at] - 1.6 * before.mud[at]) / 0.04);
 
+/** Semillas que traen las aves, a partir de las que un claro se cierra a buen paso. */
+const SOWN_FELT = 0.12;
+
+const crowd = (v: number, what: string) => (v > 0.65 ? `Muchas ${what}` : v > 0.3 ? `Algunas ${what}` : v > 0.05 ? `Pocas ${what}` : `Sin ${what}`);
+
+/** Qué animales hay en una celda de la malla base y por qué; nada donde nunca los hubo. */
+export function wildlife(before: LifeState, now: LifeState, cell: number): string[] {
+  const at = lifeCell(now, cell);
+  const lines: string[] = [];
+  const [birds, birdsThen] = [now.birds[at], before.birds[at]];
+  if (Math.max(birds, birdsThen) > 0.05) {
+    lines.push(`${crowd(birds, 'aves')}: ${
+      birds < 0.7 * birdsThen
+        ? now.forest[at] < 0.35 * before.forest[at] ? 'sin árboles no tienen fruta ni dónde anidar'
+          : now.forest[at] < 0.9 * before.forest[at] ? 'van volviendo con los árboles' : 'el bosque está sano y van volviendo'
+        : birds > 0.65 ? 'el bosque les da fruta, y ellas llevan sus semillas' : 'hay pocos árboles con fruta'}`);
+  }
+  const [fish, fishThen] = [now.fish[at], before.fish[at]];
+  if (Math.max(fish, fishThen) > 0.05) {
+    lines.push(`${crowd(fish, 'peces').replace('uchas', 'uchos').replace('lgunas', 'lgunos').replace('ocas', 'ocos')}: ${
+      fish > 0.85 * fishThen ? 'el coral los alimenta y los esconde, y ellos le quitan las algas'
+      : murkiness(before, now, at) > 0.15 ? 'el agua turbia los echa'
+      : now.coral[at] < 0.85 ? 'con menos coral tienen menos comida y refugio' : 'el agua ya está clara y van volviendo'}`);
+  }
+  return lines;
+}
+
+/** Celda del ecosistema en la que cae una de la malla base. */
+function lifeCell(state: LifeState, cell: number): number {
+  const n = Math.sqrt(state.stream.length);
+  return ((((cell / n) | 0) / ECO_SCALE) | 0) * (n / ECO_SCALE) + (((cell % n) / ECO_SCALE) | 0);
+}
+
 /**
  * Qué ha cambiado en una celda de la malla base respecto al año 0, y por qué. Solo lo que se nota:
  * una isla sana no tiene nada que contar.
@@ -33,7 +66,7 @@ export const murkiness = (before: LifeState, now: LifeState, at: number) =>
 export function explain(before: LifeState, now: LifeState, cell: number): string[] {
   const lines: string[] = [];
   const n = Math.sqrt(now.stream.length);
-  const at = ((((cell / n) | 0) / ECO_SCALE) | 0) * (n / ECO_SCALE) + (((cell % n) / ECO_SCALE) | 0);
+  const at = lifeCell(now, cell);
   const soilLeft = before.soil[at] > 0.05 ? now.soil[at] / before.soil[at] : 1;
   const wooded = before.forest[at] > 0.15;
   const forestLeft = wooded ? now.forest[at] / before.forest[at] : 1;
@@ -43,8 +76,8 @@ export function explain(before: LifeState, now: LifeState, cell: number): string
   if (forestLeft < 0.85) {
     lines.push(`Queda el ${percent(forestLeft)} del bosque: ${
       soilLeft < 0.6 ? 'sin suelo donde enraizar, apenas vuelve'
-      : now.grass[at] > 0.4 ? 'ahora manda el pasto; los árboles vuelven desde los bordes'
-      : 'se está recuperando'}`);
+      : now.sown[at] > SOWN_FELT ? 'las aves traen semillas del bosque cercano'
+      : 'el bosque queda lejos y casi no llegan aves con semillas'}`);
   }
   if (soilLeft < 0.93) lines.push(`Ha perdido el ${percent(1 - soilLeft)} del suelo: sin plantas que lo sujeten, la lluvia lo arrastra`);
 

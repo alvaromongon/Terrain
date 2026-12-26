@@ -94,7 +94,7 @@ button:disabled { opacity: .55; cursor: default; }
   background: var(--paper); border-radius: 10px; box-shadow: 0 4px 18px rgb(10 40 50 / .28);
 }
 #news, #stats { flex: 1 0 100%; padding: 0 6px; font-size: 14px; font-variant-numeric: tabular-nums; min-height: 1.4em; }
-#stats { margin-top: -8px; }
+#stats { margin-top: -8px; min-height: 2.8em; white-space: pre-line; }
 #play i { font-style: normal; }
 #play { flex: 1; padding: 0 8px; }
 .tool { padding: 0 12px; }
@@ -105,7 +105,7 @@ body[data-tool=burn] { --mode: #b8432f; }
 body[data-tool] #view { cursor: crosshair; }
 body[data-tool]::after { content: ''; position: fixed; inset: 0; border: 5px solid var(--mode); pointer-events: none; }
 #mode {
-  position: fixed; left: 24px; bottom: calc(max(20px, env(safe-area-inset-bottom)) + 178px); z-index: 1;
+  position: fixed; left: 24px; bottom: calc(max(20px, env(safe-area-inset-bottom)) + 198px); z-index: 1;
   display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; white-space: nowrap;
   background: var(--mode); color: #fff; border-radius: 10px; box-shadow: 0 4px 18px rgb(10 40 50 / .28);
 }
@@ -183,7 +183,7 @@ body[data-tool]::after { content: ''; position: fixed; inset: 0; border: 5px sol
   #mode button { padding: 0 11px; }
   body[data-tool] #stats { display: none; }
   #info { left: var(--edge); right: var(--edge); bottom: calc(var(--bottom) + var(--bar) + 8px); max-width: 460px; }
-  #meter { left: var(--edge); bottom: calc(var(--bottom) + var(--bar) + 34px); }
+  #meter { left: var(--edge); bottom: calc(var(--bottom) + var(--bar) + 52px); }
   body[data-tool] #meter { bottom: calc(var(--bottom) + var(--bar) + 72px); }
 }
 /* En horizontal sobra ancho: la barra no necesita ocuparlo todo. */

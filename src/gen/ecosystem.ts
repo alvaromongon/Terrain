@@ -50,6 +50,12 @@ export interface LifeState {
   scorch: Float32Array<ArrayBuffer>;
   /** Ceniza que abona la tierra. */
   ash: Float32Array<ArrayBuffer>;
+  /** Aves del bosque, de 0 a 1. */
+  birds: Float32Array<ArrayBuffer>;
+  /** Semillas que traen, de 0 a 1. */
+  sown: Float32Array<ArrayBuffer>;
+  /** Peces del arrecife, de 0 a 1; fuera de él, 0. */
+  fish: Float32Array<ArrayBuffer>;
 }
 
 /** Barro de más, sobre el habitual, con el que no sobrevive el coral. */
@@ -66,6 +72,11 @@ const FUEL_GAIN = 0.03;
  */
 export const fireSurvival = (forest: number) => 0.75 - 0.6 * forest;
 
+/** Barro de más con el que se va el último pez: antes de que muera el coral. */
+const MUD_FISH = 0.02;
+/** Hasta dónde lleva un ave las semillas, en celdas y por pasada: en dos, casi 1 km. */
+const FLIGHT = 3;
+
 const MAX_UNDO = 12;
 const BARREN: ReadonlySet<number> = new Set([Biome.Ocean, Biome.Beach, Biome.Snow, Biome.Lava]);
 const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v - from) / (to - from)));
@@ -79,6 +90,8 @@ const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v
  * - El suelo guarda la humedad de la que viven las plantas, y el bosque crea suelo.
  * - El bosque avanza desde donde ya lo hay; el pasto ocupa enseguida lo que queda libre.
  * - El barro que llega al mar enturbia la laguna y ahoga el coral, que tarda décadas en volver.
+ * - Las aves viven del bosque y llevan sus semillas a los claros cercanos.
+ * - Los peces viven del coral y del agua clara; al comerse las algas, ayudan al coral a volver.
  * - El pasto seco arde y se lleva por delante los árboles jóvenes; el bosque húmedo casi no arde.
  *
  * Mismo resultado en cualquier navegador: solo usa `+ - * /`, `Math.sqrt` y azar con semilla.
@@ -97,6 +110,9 @@ export class Ecosystem {
   readonly silt: Float32Array;
   readonly mud: Float32Array;
   readonly coral: Float32Array;
+  readonly birds: Float32Array;
+  readonly sown: Float32Array;
+  readonly fish: Float32Array;
   /** Lo habitual en la isla: contra eso se mide lo que cambia. */
   private readonly normal: { stream: Float32Array; silt: Float32Array; mud: Float32Array };
   /** Agua que guarda el subsuelo y suelta poco a poco. */
@@ -148,6 +164,9 @@ export class Ecosystem {
     this.silt = new Float32Array(n * n);
     this.mud = field();
     this.coral = field().fill(1);
+    this.birds = field();
+    this.sown = field();
+    this.fish = field();
     this.normal = { stream: new Float32Array(n * n), silt: new Float32Array(n * n), mud: field() };
     this.aquifer = field();
     this.washed = field();
@@ -205,6 +224,7 @@ export class Ecosystem {
       this.soil[i] = 1 - 0.9 * ramp(0.15, 1.2, this.slope[i]);
       this.forest[i] = ramp(0.4, 1, this.rain[i]) * this.warmth[i];
       this.grass[i] = 0.5;
+      this.birds[i] = this.forest[i];
     }
     this.living = Int32Array.from(living);
   }
@@ -226,6 +246,8 @@ export class Ecosystem {
       // Hasta aquí el coral no contaba: el que hay es el que tolera el barro de siempre.
       ecosystem.reefs = ecosystem.reefs.filter((i) => normal.mud[i] < MUD_USUAL);
       ecosystem.coral.fill(1);
+      ecosystem.fish.fill(0);
+      for (const i of ecosystem.reefs) ecosystem.fish[i] = 1;
       ecosystem.stream.set(normal.stream);
       ecosystem.silt.set(normal.silt);
       ecosystem.mud.set(normal.mud);
@@ -247,6 +269,7 @@ export class Ecosystem {
       this.muddySea();
     }
     const burnt = this.wildfires(rain);
+    this.flyBirds();
     this.grow();
     const { living, forest, grass, soil, washed, coral, reefs } = this;
     let [f, g, s, lost, alive] = [0, 0, 0, 0, 0];
@@ -263,10 +286,11 @@ export class Ecosystem {
 
   /** Copia del estado, para enseñarlo o compararlo. */
   state(): LifeState {
-    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral } = this;
+    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish } = this;
     return {
       forest: forest.slice(), grass: grass.slice(), soil: soil.slice(), scorch: scorch.slice(), ash: ash.slice(),
       stream: stream.slice(), silt: silt.slice(), mud: mud.slice(), coral: coral.slice(),
+      birds: birds.slice(), sown: sown.slice(), fish: fish.slice(),
     } as LifeState;
   }
 
@@ -279,8 +303,11 @@ export class Ecosystem {
     for (const i of this.living) {
       const [dx, dy] = [(i % m) - cx, ((i / m) | 0) - cy];
       if (dx * dx + dy * dy > r * r) continue;
+      const before = forest[i];
       if (kind === 'fell') forest[i] *= 0.03;
       else this.burn(i);
+      // Las aves se van en cuanto cae el árbol.
+      if (before > 0) this.birds[i] *= forest[i] / before;
     }
   }
 
@@ -297,7 +324,7 @@ export class Ecosystem {
 
   /** Lo que cambia al talar o quemar. */
   private fragile(): Float32Array[] {
-    return [this.forest, this.grass, this.soil, this.ash, this.fuel, this.scorch];
+    return [this.forest, this.grass, this.soil, this.ash, this.fuel, this.scorch, this.birds];
   }
 
   /** Arde una celda. Deja ceniza que abona, pero se lleva la hojarasca de la que vive el suelo. */
@@ -356,7 +383,7 @@ export class Ecosystem {
 
   /** El barro sale por las desembocaduras, se reparte por la costa y ahoga el coral. */
   private muddySea(): void {
-    const { size: m, shallows, reefs, mud, coral, normal, silt, swell, seeds, mouths } = this;
+    const { size: m, shallows, reefs, mud, coral, fish, normal, silt, swell, seeds, mouths } = this;
     // Mar abierto adentro el oleaje lo limpia; en la laguna se queda.
     for (const i of shallows) mud[i] *= 0.8 - 0.6 * swell[i];
     mouths.forEach((sea, k) => (mud[sea] += silt[this.lastCells[k]]));
@@ -365,8 +392,13 @@ export class Ecosystem {
       for (const i of shallows) mud[i] = seeds[i];
     }
     for (const i of reefs) {
-      const healthy = 1 - ramp(0, MUD_LETHAL, mud[i] - 2.5 * normal.mud[i]);
-      coral[i] += (healthy - coral[i]) * (healthy < coral[i] ? 0.3 : 0.035);
+      const excess = mud[i] - 2.5 * normal.mud[i];
+      const healthy = 1 - ramp(0, MUD_LETHAL, excess);
+      // Los peces se comen las algas que, si no, ocupan el sitio del coral.
+      coral[i] += (healthy - coral[i]) * (healthy < coral[i] ? 0.3 : 0.012 + 0.028 * fish[i]);
+      // El coral muerto aún da algún refugio; el agua turbia los echa a todos.
+      const shelter = (0.4 + 0.6 * coral[i]) * (1 - ramp(0, MUD_FISH, excess));
+      fish[i] += (shelter - fish[i]) * (shelter < fish[i] ? 0.6 : 0.2);
     }
   }
 
@@ -403,8 +435,23 @@ export class Ecosystem {
     return queue.length;
   }
 
+  /** Las aves van a donde hay árboles y llevan semillas del bosque a los alrededores. */
+  private flyBirds(): void {
+    const { living, size: m, forest, birds, seeds, sown } = this;
+    for (const i of living) seeds[i] = (birds[i - 1] + birds[i + 1] + birds[i - m] + birds[i + m]) / 4;
+    for (const i of living) {
+      const home = ramp(0.1, 0.8, (forest[i] * 2 + forest[i - 1] + forest[i + 1] + forest[i - m] + forest[i + m]) / 6);
+      // Se van enseguida; vuelven poco a poco, antes si las hay cerca.
+      birds[i] += (home - birds[i]) * (home < birds[i] ? 0.5 : 0.04 + 0.2 * seeds[i]);
+    }
+    sown.fill(0);
+    for (const i of living) sown[i] = birds[i] * forest[i];
+    blur(sown, m, FLIGHT);
+    blur(sown, m, FLIGHT);
+  }
+
   private grow(): void {
-    const { living, size: m, soil, forest, grass, moisture, warmth, rich, seeds, ash } = this;
+    const { living, size: m, soil, forest, grass, moisture, warmth, rich, seeds, sown, ash } = this;
     for (const i of living) {
       seeds[i] = (forest[i] * 2 + forest[i - 1] + forest[i + 1] + forest[i - m] + forest[i + m]) / 6;
     }
@@ -413,11 +460,28 @@ export class Ecosystem {
       const room = ramp(0.45, 0.95, moisture[i]) * ramp(0.12, 0.45, depth) * warmth[i];
       const f = forest[i];
       // Crece si caben más árboles y hay semillas; un año seco mata solo una parte.
-      forest[i] = f < room ? f + (room - f) * (0.09 * seeds[i] + 0.003) * (1 + 0.5 * ash[i]) : f + (room - f) * 0.08;
+      forest[i] = f < room ? f + (room - f) * (0.03 * seeds[i] + 0.07 * sown[i] + 0.001) * (1 + 0.5 * ash[i]) : f + (room - f) * 0.08;
       const pasture = ramp(0.02, 0.3, moisture[i]) * ramp(0.02, 0.2, depth) * (1 - 0.9 * forest[i]) * (0.35 + 0.65 * warmth[i]);
       grass[i] += (pasture - grass[i]) * (0.5 + 0.3 * ash[i]);
       ash[i] *= 0.62;
       soil[i] += 0.0016 * (1 + 2 * forest[i] + rich[i]) * (1 - depth);
+    }
+  }
+}
+
+/** Media de cada celda con las que tiene a `r` o menos, por filas y por columnas. */
+function blur(field: Float32Array, m: number, r: number): void {
+  const line = new Float32Array(m);
+  for (const [along, across] of [[1, m], [m, 1]]) {
+    for (let k = 0; k < m; k++) {
+      let sum = 0;
+      for (let j = 0; j < m; j++) line[j] = field[k * across + j * along];
+      for (let j = 0; j < r; j++) sum += line[j];
+      for (let j = 0; j < m; j++) {
+        if (j + r < m) sum += line[j + r];
+        if (j > r) sum -= line[j - r - 1];
+        field[k * across + j * along] = Math.max(0, sum / (2 * r + 1));
+      }
     }
   }
 }
