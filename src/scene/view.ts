@@ -18,6 +18,7 @@ import { Vegetation } from './vegetation';
 import { DRY_BED, streamLeft } from '../gen/explain';
 import type { Disturbance, LifeState } from '../gen/ecosystem';
 import { LifeMap } from './lifeMap';
+import { Wildlife } from './wildlife';
 import { createClouds } from './clouds';
 import { createShoreMaps } from './shore';
 import { createMapLines } from './mapLines';
@@ -40,6 +41,7 @@ export class IslandView {
   private vegetation: Vegetation | null = null;
   private water: Mesh | null = null;
   private life: LifeMap | null = null;
+  private wildlife: Wildlife | null = null;
   private smoke: Mesh | null = null;
   private lines: Mesh | null = null;
   private clouds: Mesh | null = null;
@@ -76,6 +78,7 @@ export class IslandView {
     this.scene.onBeforeRenderObservable.add(() => {
       this.advanceSeason(this.engine.getDeltaTime() / 1000);
       this.life?.update(this.engine.getDeltaTime() / 1000);
+      this.wildlife?.update(this.engine.getDeltaTime() / 1000, this.season.tide);
       const eye = this.camera.camera.globalPosition;
       this.terrain?.update(eye);
       this.vegetation?.update(eye, this.scene.frustumPlanes ?? null, this.season.dry);
@@ -96,6 +99,7 @@ export class IslandView {
     this.terrain?.dispose();
     this.vegetation?.dispose();
     this.water?.dispose(false, true);
+    this.wildlife?.dispose();
     this.smoke?.dispose(false, true);
     this.lines?.dispose(false, true);
     this.clouds?.dispose(false, true);
@@ -107,6 +111,7 @@ export class IslandView {
     this.terrain = new Terrain(island, chunks, this.season, shore, this.life, this.scene, request);
     this.vegetation = new Vegetation(island, this.season, this.life, this.scene);
     this.water = createWater(island, this.season, shore, this.life.water, this.scene, this.sun);
+    this.wildlife = new Wildlife(island, () => this.camera.levels, this.scene);
     this.smoke = createSmoke(island, this.scene);
     this.lines = createMapLines(island, () => this.camera.levels, this.scene);
     this.clouds = createClouds(island, this.season, this.scene);
@@ -117,6 +122,7 @@ export class IslandView {
   setLife(state: LifeState, year: number, change: LifeChange): void {
     if (!this.life) return;
     const before = this.life.set(state, year, change);
+    this.wildlife?.setLife(state);
     this.labels.setRivers((cell) => streamLeft(before, state, cell) >= DRY_BED);
   }
 

@@ -7,7 +7,7 @@ import { soilLevel, type SoilLevel } from './gen/soil';
 import { fineAshAt, oldLavaAt, type Volcanism } from './gen/volcanoes';
 import { FLOOD_YEARLY, floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
 import { ECO_SCALE, type Disturbance, type LifeState } from './gen/ecosystem';
-import { ASH_BOOST, DRY_BED, explain, streamLeft } from './gen/explain';
+import { ASH_BOOST, DRY_BED, explain, wildlife, streamLeft } from './gen/explain';
 import { islandName } from './names';
 import { IslandView } from './scene/view';
 
@@ -147,13 +147,13 @@ function receiveLife({ year, state, report, change, undos }: LifeMessage): void 
   life = state;
   view!.setLife(state, year, change);
   const share = (v: number) => (100 * v).toLocaleString('es', { maximumFractionDigits: 1 });
-  const kept = (field: 'forest' | 'soil') => share(total(state[field]) / total(origin![field]));
+  const kept = (field: 'forest' | 'soil' | 'birds' | 'fish') => share(total(state[field]) / total(origin![field]));
   const event = !report ? ''
     : report.rain < 0.65 ? ` · muy seco${report.burnt > 0.005 ? ', incendios' : ''}`
     : report.burnt > 0.005 ? ' · incendios'
     : report.rain > 1.1 ? ' · lluvioso' : '';
   news.textContent = `Año ${year}${event}`;
-  stats.textContent = `Bosque ${kept('forest')} % · suelo ${kept('soil')} % · coral ${share(coral)} %`;
+  stats.textContent = `Bosque ${kept('forest')} % · suelo ${kept('soil')} % · coral ${share(coral)} %\nAves ${kept('birds')} % · peces ${kept('fish')} %`;
   if (!report) return;
   waiting = false;
   timer = window.setTimeout(nextYear, YEAR_PACE);
@@ -233,7 +233,7 @@ function seaReport(island: Island, cell: number): string {
   const passage = island.height[cell] > -TIDE_RANGE ? 'Al descubierto con marea baja'
     : navigable(island, true)[cell] ? 'Navegable con cualquier marea'
     : navigable(island, false)[cell] ? 'Navegable solo con marea alta' : 'Las canoas no pueden pasar';
-  return [passage, ...(origin && life ? explain(origin, life, cell) : [])].join('\n');
+  return [passage, ...(origin && life ? [...wildlife(origin, life, cell), ...explain(origin, life, cell)] : [])].join('\n');
 }
 
 const FLOOD_TEXT: Record<FloodLevel, string> = {
@@ -277,7 +277,7 @@ function siteReport(island: Island, cell: number): string {
     `${Math.round(h * PEAK_METERS)} m · ${Math.round(temperature(h))} °C de media`,
     soilReport(island, cell),
     FLOOD_TEXT[floodLevel(island, cell)],
-    ...(origin && life ? explain(origin, life, cell) : []),
+    ...(origin && life ? [...wildlife(origin, life, cell), ...explain(origin, life, cell)] : []),
     `Agua todo el año ${distance}`,
     ...(isCoast(island, cell) ? [LANDING_TEXT[island.landing[cell] as Landing]] : []),
   ].join('\n');

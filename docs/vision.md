@@ -126,7 +126,7 @@ Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests
 **[OK]** La isla viva va antes que la llegada de la canoa, que queda en espera.
 
 1. Plantas, suelo y agua que evolucionan con los años y responden a una tala o un incendio.
-2. Animales con un papel en el ecosistema **[P]**: aves marinas que abonan, palomas y murciélagos que siembran el bosque, cangrejos y peces.
+2. Animales con un papel en el ecosistema **[A]**: hechas las aves que siembran el bosque y los peces que cuidan el coral. Quedan como propuesta **[P]** las aves marinas que abonan la laguna, y las ratas que llegan con el hombre y acaban con ellas.
 3. Canoa, niebla y turnos: el primer momento jugable.
 4. Tribu: población, comida, madera y edificios.
 5. La gran canoa, con final de partida.

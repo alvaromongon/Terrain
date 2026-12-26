@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Ecosystem, fireSurvival, ECO_SCALE, type LifeState, type Year } from '../src/gen/ecosystem';
-import { explain, muddiness, streamLeft } from '../src/gen/explain';
+import { explain, muddiness, streamLeft, wildlife } from '../src/gen/explain';
 import { generateIsland } from '../src/gen/island';
 
 const SIZE = 256;
@@ -87,7 +87,7 @@ describe('ecosistema', () => {
     const eco = settled(2);
     eco.disturb('burn', SIZE / 2, SIZE / 2, SIZE / 4);
     run(eco, 60);
-    for (const field of [eco.soil, eco.forest, eco.grass]) {
+    for (const field of [eco.soil, eco.forest, eco.grass, eco.birds, eco.sown, eco.fish]) {
       for (const v of field) if (!(v >= 0 && v <= 1)) throw new Error(String(v));
     }
   });
@@ -156,6 +156,75 @@ describe('deshacer', () => {
     eco.disturb('fell', SIZE / 2, SIZE / 2, 20);
     eco.step();
     expect(eco.undos).toBe(0);
+  });
+});
+
+describe('animales', () => {
+  /** El sitio con más aves de la isla, para talar a su alrededor. */
+  const roost = (eco: Ecosystem) => eco.sown.indexOf(Math.max(...eco.sown));
+  const fellAround = (eco: Ecosystem, spot: number, r: number) =>
+    eco.disturb('fell', (spot % eco.size) * ECO_SCALE, ((spot / eco.size) | 0) * ECO_SCALE, r * ECO_SCALE);
+
+  it.each([0, 1, 2, 3])('isla %i: sin tocarla, sigue habiendo las mismas aves y peces', (k) => {
+    const eco = settled(k);
+    const before = eco.state();
+    run(eco, 150);
+    expect(sum(eco.birds) / sum(before.birds)).toBeGreaterThan(0.85);
+    expect(sum(eco.birds) / sum(before.birds)).toBeLessThan(1.15);
+    expect(sum(eco.fish) / sum(before.fish)).toBeGreaterThan(0.97);
+  });
+
+  it('al talar se van las aves, y vuelven cuando vuelve el bosque', () => {
+    const eco = settled();
+    const before = eco.state();
+    const spot = roost(eco);
+    fellAround(eco, spot, 5);
+    expect(eco.birds[spot]).toBeLessThan(0.1);
+    expect(wildlife(before, eco.state(), base(eco.size, spot))[0]).toMatch(/sin árboles/);
+    run(eco, 80);
+    expect(eco.birds[spot]).toBeGreaterThan(0.8 * before.birds[spot]);
+  });
+
+  it('sin aves que lleven semillas, el centro de un claro tarda mucho más en cerrarse', () => {
+    const [eco, silent] = [settled(), settled()];
+    const spot = roost(eco);
+    for (const e of [eco, silent]) fellAround(e, spot, 5);
+    for (let y = 0; y < 30; y++) {
+      eco.step();
+      silent.birds.fill(0);
+      silent.step();
+    }
+    expect(eco.forest[spot]).toBeGreaterThan(2 * silent.forest[spot]);
+  });
+
+  it('un claro grande se cierra más despacio que uno pequeño: las aves no llegan al centro', () => {
+    const middle = (r: number) => {
+      const eco = settled();
+      const spot = roost(eco);
+      fellAround(eco, spot, r);
+      run(eco, 40);
+      return eco.forest[spot];
+    };
+    expect(middle(12)).toBeLessThan(0.5 * middle(5));
+  });
+
+  it('el agua turbia echa a los peces antes de matar el coral, y sin peces el coral vuelve más despacio', () => {
+    const [eco, fished] = [settled(), settled()];
+    const before = eco.state();
+    for (const e of [eco, fished]) e.disturb('fell', SIZE / 2, SIZE / 2, SIZE);
+    run(eco, 2);
+    run(fished, 2);
+    expect(sum(eco.fish) / sum(before.fish)).toBeLessThan(0.98);
+    const reef = before.fish.map((v, i) => (v > 0 ? i : -1)).filter((i) => i >= 0);
+    const worst = reef.reduce((a, b) => (eco.fish[b] < eco.fish[a] ? b : a));
+    expect(eco.fish[worst]).toBeLessThan(eco.coral[worst] + 0.01);
+    expect(wildlife(before, eco.state(), base(eco.size, worst))[0]).toMatch(/peces: el agua turbia/);
+    for (let y = 0; y < 60; y++) {
+      eco.step();
+      fished.fish.fill(0);
+      fished.step();
+    }
+    expect(at(eco.state(), 'coral', [...reef])).toBeGreaterThan(at(fished.state(), 'coral', [...reef]));
   });
 });
 
