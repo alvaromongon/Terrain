@@ -96,16 +96,39 @@ function setPlaying(on: boolean): void {
   play.querySelector('span')!.textContent = label;
   play.setAttribute('aria-label', label);
 }
+
+const mode = $('mode');
+const undo = $<HTMLButtonElement>('undo');
+/** Si los años pasaban al coger la herramienta, siguen al soltarla. */
+let resume = false;
+/** Mientras se elige dónde talar o quemar, el tiempo espera: así todo se puede deshacer. */
 function setTool(next: Disturbance | null): void {
+  if (next && !tool) {
+    resume = playing;
+    setPlaying(false);
+    info.hidden = true;
+  }
+  const back = !next && tool && resume;
   tool = next;
+  view?.aim(null);
+  mode.hidden = !next;
+  if (next) {
+    document.body.dataset.tool = next;
+    mode.querySelector('strong')!.textContent = next === 'fell' ? 'Talando.' : 'Quemando.';
+  } else delete document.body.dataset.tool;
   for (const button of tools) button.setAttribute('aria-pressed', String(button.dataset.tool === next));
-  document.body.classList.toggle('aiming', next !== null);
+  if (!back) return;
+  setPlaying(true);
+  nextYear();
 }
 function resetYears(): void {
   origin = life = null;
   waiting = false;
-  setPlaying(false);
+  resume = false;
+  undo.disabled = true;
+  coral = 1;
   setTool(null);
+  setPlaying(false);
   for (const button of [play, ...tools]) button.disabled = true;
   news.textContent = 'Asentando el ecosistema…';
   stats.textContent = '';
@@ -113,11 +136,16 @@ function resetYears(): void {
 
 const total = (field: Float32Array) => field.reduce((a, b) => a + b, 0);
 
-function receiveLife({ year, state, report }: LifeMessage): void {
+/** Coral que queda: solo se sabe al pasar un año. */
+let coral = 1;
+
+function receiveLife({ year, state, report, change, undos }: LifeMessage): void {
+  undo.disabled = undos === 0;
+  coral = report?.coral ?? coral;
   if (!origin) for (const button of [play, ...tools]) button.disabled = false;
   origin ??= state;
   life = state;
-  view!.setLife(state, year);
+  view!.setLife(state, year, change);
   const share = (v: number) => (100 * v).toLocaleString('es', { maximumFractionDigits: 1 });
   const kept = (field: 'forest' | 'soil') => share(total(state[field]) / total(origin![field]));
   const event = !report ? ''
@@ -125,19 +153,30 @@ function receiveLife({ year, state, report }: LifeMessage): void {
     : report.burnt > 0.005 ? ' · incendios'
     : report.rain > 1.1 ? ' · lluvioso' : '';
   news.textContent = `Año ${year}${event}`;
-  stats.textContent = `Bosque ${kept('forest')} % · suelo ${kept('soil')} % · coral ${share(report?.coral ?? 1)} %`;
+  stats.textContent = `Bosque ${kept('forest')} % · suelo ${kept('soil')} % · coral ${share(coral)} %`;
   if (!report) return;
   waiting = false;
   timer = window.setTimeout(nextYear, YEAR_PACE);
 }
 
 play.addEventListener('click', () => {
+  // Con una herramienta en la mano, darle al tiempo es soltarla.
+  if (tool) {
+    resume = false;
+    setTool(null);
+  }
   setPlaying(!playing);
   nextYear();
 });
 for (const button of tools) {
   button.addEventListener('click', () => setTool(tool === button.dataset.tool ? null : (button.dataset.tool as Disturbance)));
 }
+
+undo.addEventListener('click', () => ask({ type: 'undo' }));
+$('done').addEventListener('click', () => setTool(null));
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') setTool(null);
+});
 
 const VOLCANISM_TEXT: Record<Volcanism, string> = {
   active: 'volcán activo', dormant: 'volcán apagado', none: 'sin volcán',
@@ -285,6 +324,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-turn]')
 }
 
 $('north').addEventListener('click', () => view?.camera.faceNorth());
+$('tilt').addEventListener('click', () => view?.camera.nextTilt());
 
 // La ayuda sobra en cuanto se empieza a navegar.
 for (const type of ['pointerdown', 'wheel']) canvas.addEventListener(type, () => ($('help').hidden = true), { once: true, passive: true });
@@ -295,9 +335,21 @@ canvas.addEventListener('pointerdown', (e) => {
   // Con dos dedos no hay clic que valga.
   down = e.isPrimary ? { x: e.clientX, y: e.clientY } : { x: -Infinity, y: 0 };
   info.hidden = true;
+  if (tool) view?.aim(e.isPrimary && e.button === 0 ? tool : null, e.clientX, e.clientY, REACH);
 });
+// El círculo sigue al ratón; con el dedo sale al apoyarlo, y arrastrar es mover el mapa.
+canvas.addEventListener('pointermove', (e) => {
+  if (!tool) return;
+  if (e.pointerType === 'mouse') view?.aim(tool, e.clientX, e.clientY, REACH);
+  else if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) view?.aim(null);
+});
+for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
+  canvas.addEventListener(type, (e) => (e.pointerType !== 'mouse' || type === 'pointerleave') && view?.aim(null));
+}
 canvas.addEventListener('wheel', () => (info.hidden = true), { passive: true });
 canvas.addEventListener('dblclick', () => (info.hidden = true));
+// Con una herramienta en la mano, dos toques seguidos no son un viaje.
+window.addEventListener('dblclick', (e) => tool && e.target === canvas && e.stopPropagation(), { capture: true });
 canvas.addEventListener('pointerup', (e) => {
   if (e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
   const cell = view?.cellAt(e.clientX, e.clientY);
@@ -320,9 +372,15 @@ canvas.addEventListener('pointerup', (e) => {
 // Medidor de rendimiento: tecla F o ?fps en la dirección (útil en el móvil).
 const meter = $('meter');
 const measuring = new URLSearchParams(location.search).has('fps');
-meter.hidden = !measuring;
+const showFps = $<HTMLInputElement>('fps');
+const setMeter = (on: boolean) => {
+  meter.hidden = !on;
+  showFps.checked = on;
+};
+setMeter(measuring);
+showFps.addEventListener('change', () => setMeter(showFps.checked));
 canvas.addEventListener('keydown', (e) => {
-  if (e.code === 'KeyF') meter.hidden = !meter.hidden;
+  if (e.code === 'KeyF') setMeter(!showFps.checked);
 });
 setInterval(() => {
   if (meter.hidden || !view) return;

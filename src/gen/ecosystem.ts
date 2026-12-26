@@ -66,6 +66,7 @@ const FUEL_GAIN = 0.03;
  */
 export const fireSurvival = (forest: number) => 0.75 - 0.6 * forest;
 
+const MAX_UNDO = 12;
 const BARREN: ReadonlySet<number> = new Set([Biome.Ocean, Biome.Beach, Biome.Snow, Biome.Lava]);
 const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v - from) / (to - from)));
 
@@ -102,6 +103,7 @@ export class Ecosystem {
   private readonly aquifer: Float32Array;
   /** Suelo arrastrado este año en cada celda. */
   private readonly washed: Float32Array;
+  private readonly undoable: Float32Array[][] = [];
   /** Ceniza de lo quemado: abona unos pocos años y se la llevan la lluvia y las plantas. */
   readonly ash: Float32Array;
   /** Hierba y ramas secas acumuladas, de 0 a 1: lo que arde. Un fuego lo gasta y tarda décadas en juntarse otra vez. */
@@ -237,6 +239,7 @@ export class Ecosystem {
   /** Pasa un año. */
   step(downstream = true): Year {
     this.year++;
+    this.undoable.length = 0;
     const rain = this.weather();
     this.flowWater(rain);
     if (downstream) {
@@ -269,6 +272,8 @@ export class Ecosystem {
 
   /** Tala o quema un círculo; `x`, `y` y `radius` en celdas de la malla base. */
   disturb(kind: Disturbance, x: number, y: number, radius: number): void {
+    this.undoable.push(this.fragile().map((field) => field.slice()));
+    if (this.undoable.length > MAX_UNDO) this.undoable.shift();
     const { size: m, forest } = this;
     const [cx, cy, r] = [x / ECO_SCALE, y / ECO_SCALE, radius / ECO_SCALE];
     for (const i of this.living) {
@@ -277,6 +282,22 @@ export class Ecosystem {
       if (kind === 'fell') forest[i] *= 0.03;
       else this.burn(i);
     }
+  }
+
+  /** Cuántas alteraciones se pueden deshacer: las hechas desde el último año. */
+  get undos(): number {
+    return this.undoable.length;
+  }
+
+  /** Deshace la última alteración. Una vez pasa el año, ya no tiene vuelta. */
+  undo(): void {
+    const saved = this.undoable.pop();
+    if (saved) this.fragile().forEach((field, k) => field.set(saved[k]));
+  }
+
+  /** Lo que cambia al talar o quemar. */
+  private fragile(): Float32Array[] {
+    return [this.forest, this.grass, this.soil, this.ash, this.fuel, this.scorch];
   }
 
   /** Arde una celda. Deja ceniza que abona, pero se lleva la hojarasca de la que vive el suelo. */

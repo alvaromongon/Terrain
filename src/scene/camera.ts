@@ -25,6 +25,9 @@ const ROTATE_SPEED = 0.006;
 /** Cuánto tarda en pararse el mapa al soltarlo en movimiento. */
 const GLIDE = 5;
 const DEFAULT_TILT = 0.86;
+/** Casi en vertical y casi a ras de suelo. */
+const TOP_VIEW = 0.12;
+const HORIZON = 1.3;
 const MIN_TILT = 0.05;
 const MAX_TILT = 1.42;
 
@@ -117,6 +120,13 @@ export class MapCamera {
   faceNorth(): void {
     this.zoom = null;
     this.flight = { alpha: this.camera.alpha + turn(this.camera.alpha, NORTH), beta: DEFAULT_TILT };
+  }
+
+  /** Pasa a la siguiente inclinación: normal, horizonte, desde arriba. */
+  nextTilt(): void {
+    const now = this.flight?.beta ?? this.camera.beta;
+    this.zoom = null;
+    this.flight = { beta: now > 1.1 ? TOP_VIEW : now < 0.5 ? DEFAULT_TILT : HORIZON };
   }
 
   /** Cuánto está girado el mapa: 0 con el norte arriba. */
