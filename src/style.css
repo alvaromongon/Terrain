@@ -92,7 +92,9 @@ button:disabled { opacity: .55; cursor: default; }
   display: flex; flex-wrap: wrap; gap: 8px; width: 330px;
   background: var(--paper); border-radius: 10px; box-shadow: 0 4px 18px rgb(10 40 50 / .28);
 }
-#news { flex: 1 0 100%; padding: 0 6px; font-size: 14px; white-space: pre-line; font-variant-numeric: tabular-nums; min-height: 2.8em; }
+#news, #stats { flex: 1 0 100%; padding: 0 6px; font-size: 14px; font-variant-numeric: tabular-nums; min-height: 1.4em; }
+#stats { margin-top: -8px; }
+#play i { font-style: normal; }
 #play { flex: 1; padding: 0 8px; }
 .tool { padding: 0 12px; }
 .tool[aria-pressed=true] { background: #b8432f; color: #fff; }
@@ -110,29 +112,51 @@ body.aiming #view { cursor: crosshair; }
 }
 #status.done { opacity: 0; pointer-events: none; }
 
-@media (max-width: 720px) {
-  h1 { font-size: 26px; }
-  #title { left: 16px; right: 16px; }
-  #panel { top: calc(max(20px, env(safe-area-inset-top)) + 64px); left: 12px; right: 12px; max-height: calc(100dvh - 240px); }
-  #panel:not([open]) { right: auto; }
+/* Móvil: manda el mapa. Una barra abajo, un botón de opciones arriba y texto sin caja. */
+@media (max-width: 720px), (max-height: 520px) {
+  :root { --edge: 12px; --top: max(12px, env(safe-area-inset-top)); --bottom: max(12px, env(safe-area-inset-bottom)); --bar: 56px; }
+  h1 { font-size: 24px; }
+  #title { top: var(--top); left: 16px; right: 72px; }
+  #facts { font-size: 13px; margin-top: 2px; }
   #help { display: none; }
-  #meter { top: auto; right: auto; left: 12px; bottom: calc(max(24px, env(safe-area-inset-bottom)) + 300px); }
-  #controls { left: 12px; right: 12px; flex-wrap: wrap; padding: 8px; }
+
+  #panel { top: var(--top); right: var(--edge); padding: 0; max-height: calc(100dvh - var(--top) - var(--bottom) - var(--bar) - 12px); }
+  #panel[open] { padding: 8px; width: min(340px, calc(100vw - 24px)); }
+  #panel summary { display: grid; place-items: center; width: 44px; height: 44px; margin-left: auto; padding: 0; list-style: none; }
+  #panel summary::-webkit-details-marker { display: none; }
+  #panel summary span { display: none; }
+  #panel summary::before { content: ''; width: 20px; height: 14px; background: linear-gradient(currentColor 0 0) 0 0 / 100% 2px, linear-gradient(currentColor 0 0) 0 50% / 100% 2px, linear-gradient(currentColor 0 0) 0 100% / 100% 2px; background-repeat: no-repeat; }
+  #panel[open] summary { display: flex; justify-content: space-between; width: auto; padding: 0 8px; }
+  #panel[open] summary::after { content: '✕'; font-size: 18px; }
+  #panel[open] summary::before { content: 'Opciones'; font-weight: 600; width: auto; height: auto; background: none; }
+  #controls { position: static; flex-wrap: wrap; margin-top: 10px; padding: 10px 0 0; border-top: 1px solid #dccfae; border-radius: 0; box-shadow: none; }
   #controls label { display: none; }
-  #controls input { flex: 1 1 60%; width: auto; }
+  #controls input { flex: 1 1 50%; width: auto; font-size: 16px; }
   #controls button { flex: 1 1 auto; }
-  #years { left: 12px; right: 12px; width: auto; bottom: calc(max(24px, env(safe-area-inset-bottom)) + 112px); }
-  #turn { right: 12px; bottom: calc(max(24px, env(safe-area-inset-bottom)) + 226px); }
-}
-/* Móvil en horizontal: todo en los bordes, el mapa en el centro. */
-@media (max-height: 520px) {
-  #panel { top: max(12px, env(safe-area-inset-top)); left: auto; right: 12px; max-height: calc(100dvh - 24px); }
-  #controls { right: auto; flex-wrap: nowrap; left: 12px; bottom: 12px; padding: 6px; }
-  #controls input { flex: none; width: 110px; }
-  #share, #help { display: none; }
-  #turn { bottom: 12px; right: 12px; }
-  #years { left: 12px; right: auto; bottom: 72px; }
-  #meter { bottom: 190px; }
+
+  /* Con dos dedos ya se gira: basta con poder volver al norte. */
+  #turn { top: calc(var(--top) + 52px); bottom: auto; right: var(--edge); }
+  #turn [data-turn] { display: none; }
+  #turn button { width: 44px; height: 44px; }
+  #north span::before { top: 19px; }
   #panel[open] ~ #turn { visibility: hidden; }
+
+  #years { left: var(--edge); right: var(--edge); bottom: var(--bottom); width: auto; min-height: var(--bar); padding: 6px; gap: 6px; flex-wrap: nowrap; align-items: center; }
+  #years button { height: 44px; }
+  #play { flex: none; order: -1; width: 48px; padding: 0; background: var(--sea); color: #fff; }
+  #play span { display: none; }
+  .tool { padding: 0 11px; }
+  #news { flex: 1 1 0; min-width: 0; min-height: 0; padding: 0 4px; font-size: 13px; line-height: 1.25; }
+  #stats {
+    position: absolute; left: 4px; bottom: 100%; margin: 0 0 5px; min-height: 0; padding: 0;
+    color: #fff; font-size: 13px; text-shadow: 0 0 3px rgb(10 30 38 / .9), 0 1px 8px rgb(10 30 38 / .8); pointer-events: none;
+  }
+  #info { left: var(--edge); right: var(--edge); bottom: calc(var(--bottom) + var(--bar) + 8px); max-width: 460px; }
+  #meter { left: var(--edge); bottom: calc(var(--bottom) + var(--bar) + 34px); }
+}
+/* En horizontal sobra ancho: la barra no necesita ocuparlo todo. */
+@media (max-height: 520px) and (min-width: 560px) {
+  #years { right: auto; width: 400px; }
+  #info { right: auto; max-width: 400px; }
 }
 @media (prefers-reduced-motion: reduce) { #status, .label { transition: none; } }

@@ -73,6 +73,7 @@ const YEAR_PACE = 400;
 /** Radio de una tala o un incendio, en celdas: algo menos de un kilómetro. */
 const REACH = 11;
 const news = $('news');
+const stats = $('stats');
 const play = $<HTMLButtonElement>('play');
 const tools = [...document.querySelectorAll<HTMLButtonElement>('.tool')];
 let playing = false;
@@ -90,7 +91,10 @@ function nextYear(): void {
 
 function setPlaying(on: boolean): void {
   playing = on;
-  play.textContent = on ? '❚❚ Parar' : '▶ Pasar años';
+  const label = on ? 'Parar' : 'Pasar años';
+  play.querySelector('i')!.textContent = on ? '❚❚' : '▶';
+  play.querySelector('span')!.textContent = label;
+  play.setAttribute('aria-label', label);
 }
 function setTool(next: Disturbance | null): void {
   tool = next;
@@ -104,6 +108,7 @@ function resetYears(): void {
   setTool(null);
   for (const button of [play, ...tools]) button.disabled = true;
   news.textContent = 'Asentando el ecosistema…';
+  stats.textContent = '';
 }
 
 const total = (field: Float32Array) => field.reduce((a, b) => a + b, 0);
@@ -116,10 +121,11 @@ function receiveLife({ year, state, report }: LifeMessage): void {
   const share = (v: number) => (100 * v).toLocaleString('es', { maximumFractionDigits: 1 });
   const kept = (field: 'forest' | 'soil') => share(total(state[field]) / total(origin![field]));
   const event = !report ? ''
-    : report.rain < 0.65 ? ` · año muy seco${report.burnt > 0.005 ? ', con incendios' : ''}`
+    : report.rain < 0.65 ? ` · muy seco${report.burnt > 0.005 ? ', incendios' : ''}`
     : report.burnt > 0.005 ? ' · incendios'
-    : report.rain > 1.1 ? ' · año lluvioso' : '';
-  news.textContent = `Año ${year}${event}\nBosque ${kept('forest')} % · suelo ${kept('soil')} % · coral ${share(report?.coral ?? 1)} %`;
+    : report.rain > 1.1 ? ' · lluvioso' : '';
+  news.textContent = `Año ${year}${event}`;
+  stats.textContent = `Bosque ${kept('forest')} % · suelo ${kept('soil')} % · coral ${share(report?.coral ?? 1)} %`;
   if (!report) return;
   waiting = false;
   timer = window.setTimeout(nextYear, YEAR_PACE);
@@ -162,8 +168,17 @@ const showLayers = () => {
   }
 };
 for (const id of LAYERS) $(id).addEventListener('change', showLayers);
-// En pantallas pequeñas el panel empieza plegado para no tapar el mapa.
-if (matchMedia('(max-width: 720px), (max-height: 520px)').matches) $<HTMLDetailsElement>('panel').open = false;
+// En pantallas pequeñas manda el mapa: el panel empieza plegado y guarda también los controles de la isla.
+const small = matchMedia('(max-width: 720px), (max-height: 520px)');
+const panel = $<HTMLDetailsElement>('panel');
+function arrange(): void {
+  panel.open = !small.matches;
+  if (small.matches) panel.append($('controls'));
+  else $('years').after($('controls'));
+}
+small.addEventListener('change', arrange);
+panel.addEventListener('toggle', () => panel.open && (info.hidden = true));
+arrange();
 
 const LANDING_TEXT: Record<Landing, string> = {
   [Landing.None]: 'Una canoa no puede desembarcar aquí',
@@ -240,9 +255,13 @@ const seedFromUrl = () => {
 
 $('controls').addEventListener('submit', (e) => {
   e.preventDefault();
+  panel.open = !small.matches && panel.open;
   load(seedInput.value.trim() || randomSeed());
 });
-$('random').addEventListener('click', () => load(randomSeed()));
+$('random').addEventListener('click', () => {
+  panel.open = !small.matches && panel.open;
+  load(randomSeed());
+});
 $('share').addEventListener('click', async (e) => {
   const button = e.currentTarget as HTMLButtonElement;
   try {
@@ -293,8 +312,9 @@ canvas.addEventListener('pointerup', (e) => {
   info.replaceChildren(title);
   info.append(h > 0 ? siteReport(island, cell) : seaReport(island, cell));
   info.hidden = false;
-  info.style.left = `${Math.min(e.clientX + 14, innerWidth - info.offsetWidth - 12)}px`;
-  info.style.top = `${Math.min(e.clientY + 14, innerHeight - info.offsetHeight - 12)}px`;
+  // Junto al cursor; en pantallas pequeñas, abajo, donde el dedo no lo tapa.
+  info.style.left = small.matches ? '' : `${Math.min(e.clientX + 14, innerWidth - info.offsetWidth - 12)}px`;
+  info.style.top = small.matches ? '' : `${Math.min(e.clientY + 14, innerHeight - info.offsetHeight - 12)}px`;
 });
 
 // Medidor de rendimiento: tecla F o ?fps en la dirección (útil en el móvil).

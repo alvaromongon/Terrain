@@ -19,7 +19,7 @@
     </header>
 
     <details id="panel" open>
-      <summary>Estación y marea</summary>
+      <summary aria-label="Opciones"><span>Estación y marea</span></summary>
       <div class="segments" role="radiogroup" aria-label="Estación">
         <label><input type="radio" name="season" value="dry" /><span>Seca</span></label>
         <label><input type="radio" name="season" value="rains" checked /><span>Lluvias</span></label>
@@ -52,7 +52,8 @@
 
     <section id="years" aria-label="El paso de los años">
       <p id="news" role="status">Asentando el ecosistema…</p>
-      <button type="button" id="play" disabled>▶ Pasar años</button>
+      <p id="stats"></p>
+      <button type="button" id="play" aria-label="Pasar años" disabled><i aria-hidden="true">▶</i> <span>Pasar años</span></button>
       <button type="button" class="tool" data-tool="fell" aria-pressed="false" disabled>Talar</button>
       <button type="button" class="tool" data-tool="burn" aria-pressed="false" disabled>Quemar</button>
     </section>
