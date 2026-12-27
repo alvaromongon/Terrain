@@ -39,13 +39,13 @@ button:disabled { opacity: .55; cursor: default; }
   max-height: calc(100dvh - 40px); overflow-y: auto;
   background: var(--paper); border-radius: 10px; box-shadow: 0 4px 18px rgb(10 40 50 / .28);
 }
-#panel > summary { padding: 4px 6px; line-height: 28px; cursor: pointer; border-radius: 6px; }
-#panel[open] > summary { margin-bottom: 4px; }
+/* En grande, los tres apartados están siempre a la vista; en el móvil los guarda un botón. */
+#panel > summary { display: none; cursor: pointer; border-radius: 6px; }
 .segments { display: flex; gap: 2px; padding: 2px; background: #e6dcc2; border-radius: 8px; }
 .segments + .segments { margin-top: 6px; }
 .segments label { flex: 1; cursor: pointer; }
 .segments input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.segments span { display: block; padding: 0 14px; line-height: 36px; text-align: center; border-radius: 6px; }
+.segments span { display: block; padding: 0 10px; line-height: 36px; text-align: center; border-radius: 6px; }
 .segments input:checked + span { background: var(--sea); color: #fff; }
 .segments input:focus-visible + span { outline: 3px solid #e8a33d; outline-offset: 2px; }
 .layer { display: flex; align-items: center; gap: 8px; padding: 10px 6px 4px; cursor: pointer; }
@@ -81,7 +81,7 @@ button:disabled { opacity: .55; cursor: default; }
 .label.wind i { display: block; width: 46px; height: 14px; margin: 0 auto 6px; background: currentColor; clip-path: polygon(0 40%, 70% 40%, 70% 0, 100% 50%, 70% 100%, 70% 60%, 0 60%); }
 .label.river { color: #d3f0f7; font-style: italic; font-weight: 400; font-size: 14px; }
 #meter {
-  position: fixed; left: 24px; bottom: 214px; padding: 6px 10px; border-radius: 6px;
+  position: fixed; left: 24px; bottom: 280px; padding: 6px 10px; border-radius: 6px;
   background: rgb(16 40 47 / .8); color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; pointer-events: none;
 }
 
@@ -96,6 +96,10 @@ button:disabled { opacity: .55; cursor: default; }
 #news, #stats { flex: 1 0 100%; padding: 0 6px; font-size: 14px; font-variant-numeric: tabular-nums; min-height: 1.4em; }
 #stats { margin-top: -8px; min-height: 2.8em; white-space: pre-line; }
 #play i { font-style: normal; }
+#speed { order: 1; flex: 1 0 100%; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 10px; padding: 0 6px 4px; font-size: 14px; }
+#speed input { width: 100%; height: 28px; padding: 0; border: 0; background: none; accent-color: var(--sea); cursor: pointer; }
+#speed output { min-width: 92px; font-variant-numeric: tabular-nums; text-align: right; }
+#speed small { grid-column: 1 / -1; font-size: 12px; color: #4d5f63; }
 #play { flex: 1; padding: 0 8px; }
 .tool { padding: 0 12px; }
 .tool[aria-pressed=true] { background: var(--mode); color: #fff; }
@@ -105,16 +109,23 @@ body[data-tool=burn] { --mode: #b8432f; }
 body[data-tool] #view { cursor: crosshair; }
 body[data-tool]::after { content: ''; position: fixed; inset: 0; border: 5px solid var(--mode); pointer-events: none; }
 #mode {
-  position: fixed; left: 24px; bottom: calc(max(20px, env(safe-area-inset-bottom)) + 198px); z-index: 1;
+  position: fixed; left: 24px; bottom: calc(max(20px, env(safe-area-inset-bottom)) + 260px); z-index: 1;
   display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; white-space: nowrap;
   background: var(--mode); color: #fff; border-radius: 10px; box-shadow: 0 4px 18px rgb(10 40 50 / .28);
 }
 #mode button { background: rgb(255 255 255 / .22); }
 #mode #done { background: #fff; color: var(--mode); font-weight: 600; }
 #tilt svg { display: block; width: 24px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.guide { padding: 10px 6px 4px; font-size: 14px; }
-.guide summary { cursor: pointer; font-size: 15px; }
-.guide h2 { margin: 12px 0 2px; font-size: 14px; }
+.group { min-width: 190px; padding: 2px 6px; }
+.group + .group { border-top: 1px solid #dccfae; }
+.group[open] { padding-bottom: 6px; }
+.group > summary { padding: 6px 0; font-weight: 600; cursor: pointer; }
+.group h2 { margin: 8px 0 4px; font-size: 14px; }
+.group .segments + h2 { margin-top: 12px; }
+.group .layer { padding: 6px 0; }
+.group .legend { padding: 0 0 6px 26px; }
+.guide { font-size: 14px; }
+.guide > summary { font-size: 15px; }
 .guide .legend { padding: 0; max-width: 260px; }
 .legend.lines li { align-items: flex-start; margin-top: 6px; }
 .legend.lines i { flex: none; width: 26px; height: 18px; background: center / 100% 3px no-repeat #3f7a35; }
@@ -141,6 +152,7 @@ body[data-tool]::after { content: ''; position: fixed; inset: 0; border: 5px sol
 /* Móvil: manda el mapa. Una barra abajo, un botón de opciones arriba y texto sin caja. */
 @media (max-width: 720px), (max-height: 520px) {
   :root { --edge: 12px; --top: max(12px, env(safe-area-inset-top)); --bottom: max(12px, env(safe-area-inset-bottom)); --bar: 56px; }
+  body.playing { --bar: 104px; }
   h1 { font-size: 24px; }
   #title { top: var(--top); left: 16px; right: 72px; }
   #facts { font-size: 13px; margin-top: 2px; }
@@ -169,10 +181,14 @@ body[data-tool]::after { content: ''; position: fixed; inset: 0; border: 5px sol
 
   #years { left: var(--edge); right: var(--edge); bottom: var(--bottom); width: auto; min-height: var(--bar); padding: 6px; gap: 6px; flex-wrap: nowrap; align-items: center; }
   #years button { height: 44px; }
+  /* La velocidad solo ocupa sitio mientras el tiempo corre. */
+  #speed { display: none; padding: 0 4px; font-size: 13px; }
+  body.playing #years { flex-wrap: wrap; }
+  body.playing #speed { display: grid; }
   #play { flex: none; order: -1; width: 48px; padding: 0; background: var(--sea); color: #fff; }
   #play span { display: none; }
   .tool { padding: 0 11px; }
-  #news { flex: 1 1 0; min-width: 0; min-height: 0; padding: 0 4px; font-size: 13px; line-height: 1.25; }
+  #news { flex: 1 1 0; min-width: 80px; min-height: 0; padding: 0 4px; font-size: 13px; line-height: 1.25; }
   #stats {
     position: absolute; left: 4px; bottom: 100%; margin: 0 0 5px; min-height: 0; padding: 0;
     color: #fff; font-size: 13px; text-shadow: 0 0 3px rgb(10 30 38 / .9), 0 1px 8px rgb(10 30 38 / .8); pointer-events: none;

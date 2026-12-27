@@ -110,6 +110,7 @@ Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests
 
 ## Preguntas abiertas
 
+0. ¿Turnos o tiempo continuo? Idea de Álvaro: que el tiempo corra, se pueda pausar y vaya más despacio al acercarse, para ver vivir a la gente. Ajuste propuesto **[P]**: acercarse frena, pero alejarse nunca pasa de la velocidad elegida. Se probará en el simulador antes de cambiar la spec de la llegada.
 1. ¿Se gana solo con la gran canoa, o hay más finales? ¿Cómo se pierde?
 2. ¿La siguiente isla continúa la partida (archipiélago) o es el final?
 3. ¿Los edificios se mantienen o se adaptan a la Polinesia? El tipi no lo es.
@@ -120,6 +121,10 @@ Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests
 
 - **Mapa** (verticales Mundo, Vista y Plataforma): controles, gráficos, capas y rendimiento se siguen afinando por iteraciones cortas, probando y corrigiendo sobre la marcha. No necesita una spec por cada ajuste.
 - **Juego**: por specs que se prueban jugando y se corrigen.
+
+## Dos modos, una isla
+
+**[A]** El **simulador** sirve para probar y entender la isla: velocidad libre, talar y quemar donde se quiera, deshacer, datos exactos y controles de prueba. El **juego** usará las mismas reglas, sin esos controles.
 
 ## Orden previsto del juego
 

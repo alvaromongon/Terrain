@@ -8,6 +8,7 @@ import { fineAshAt, oldLavaAt, type Volcanism } from './gen/volcanoes';
 import { FLOOD_YEARLY, floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
 import { ECO_SCALE, type Disturbance, type LifeState } from './gen/ecosystem';
 import { ASH_BOOST, DRY_BED, explain, wildlife, streamLeft } from './gen/explain';
+import { Clock, dayAt, DEFAULT_PACE, PACES, seasonAt, tideAt, weatherAt } from './clock';
 import { islandName } from './names';
 import { IslandView } from './scene/view';
 
@@ -68,8 +69,6 @@ function load(text: string, replace = false): void {
   ask({ type: 'island', seed: hashSeed(text), size: SIZE });
 }
 
-/** Milisegundos entre año y año mientras pasa el tiempo. */
-const YEAR_PACE = 400;
 /** Radio de una tala o un incendio, en celdas: algo menos de un kilómetro. */
 const REACH = 11;
 const news = $('news');
@@ -79,18 +78,50 @@ const tools = [...document.querySelectorAll<HTMLButtonElement>('.tool')];
 let playing = false;
 let tool: Disturbance | null = null;
 
-/** Solo un año en camino a la vez, aunque se pulse deprisa. */
+const clock = new Clock();
+/** Solo un año en camino a la vez: el reloj no pasa al siguiente hasta tener el actual. */
 let waiting = false;
-let timer = 0;
-function nextYear(): void {
-  clearTimeout(timer);
-  if (!playing || waiting) return;
-  waiting = true;
-  ask({ type: 'year' });
+/** Cómo acaba el año en curso: se calcula al empezar y se enseña en plena seca. */
+let outcome: LifeMessage | null = null;
+/** Lluvia del año en curso; 1, lo normal. */
+let rain = 1;
+/** Lo que ha pasado este año. */
+let event = '';
+
+const forced = (name: string) => document.querySelector<HTMLInputElement>(`[name=${name}]:checked`)?.value ?? '';
+const SEASON_TEXT: Record<Season, string> = { rains: 'lluvias', flood: 'crecida', dry: 'seca' };
+
+function reveal(): void {
+  if (!outcome) return;
+  const life = outcome;
+  outcome = null;
+  showLife(life);
+}
+
+/** Un fotograma: corre el reloj y pone el tiempo que toca. */
+function tick(dt: number): void {
+  if (playing && clock.advance(dt, !waiting)) {
+    // A cámara lenta puede cambiarse de velocidad con un año aún sin enseñar.
+    reveal();
+    event = '';
+    waiting = true;
+    ask({ type: 'year' });
+  }
+  if (clock.reckoned) reveal();
+  const { time, pace } = clock;
+  const season = forced('season');
+  const weather = season ? { dry: Number(season === 'dry'), flood: Number(season === 'flood') } : weatherAt(time, rain, pace);
+  const tide = forced('tide');
+  view!.setWeather(weather.dry, weather.flood, tide ? Number(tide) : tideAt(time, pace));
+  if (!origin) return;
+  const [day, now] = [dayAt(time, pace), playing || time > 0 ? seasonAt(time, rain, pace) : null];
+  const text = [`Año ${clock.year}${day ? `, día ${day}` : ''}`, ...(now ? [SEASON_TEXT[now]] : []), ...(event ? [event] : [])].join(' · ');
+  if (news.textContent !== text) news.textContent = text;
 }
 
 function setPlaying(on: boolean): void {
   playing = on;
+  document.body.classList.toggle('playing', on);
   const label = on ? 'Parar' : 'Pasar años';
   play.querySelector('i')!.textContent = on ? '❚❚' : '▶';
   play.querySelector('span')!.textContent = label;
@@ -117,13 +148,15 @@ function setTool(next: Disturbance | null): void {
     mode.querySelector('strong')!.textContent = next === 'fell' ? 'Talando.' : 'Quemando.';
   } else delete document.body.dataset.tool;
   for (const button of tools) button.setAttribute('aria-pressed', String(button.dataset.tool === next));
-  if (!back) return;
-  setPlaying(true);
-  nextYear();
+  if (back) setPlaying(true);
 }
 function resetYears(): void {
   origin = life = null;
   waiting = false;
+  outcome = null;
+  clock.time = 0;
+  rain = 1;
+  event = '';
   resume = false;
   undo.disabled = true;
   coral = 1;
@@ -139,7 +172,16 @@ const total = (field: Float32Array) => field.reduce((a, b) => a + b, 0);
 /** Coral que queda: solo se sabe al pasar un año. */
 let coral = 1;
 
-function receiveLife({ year, state, report, change, undos }: LifeMessage): void {
+function receiveLife(message: LifeMessage): void {
+  if (message.change === 'year') {
+    waiting = false;
+    rain = message.report!.rain;
+    event = rain < 0.65 ? 'muy seco' : rain > 1.1 ? 'lluvioso' : '';
+    outcome = message;
+  } else showLife(message);
+}
+
+function showLife({ year, state, report, change, undos }: LifeMessage): void {
   undo.disabled = undos === 0;
   coral = report?.coral ?? coral;
   if (!origin) for (const button of [play, ...tools]) button.disabled = false;
@@ -148,15 +190,8 @@ function receiveLife({ year, state, report, change, undos }: LifeMessage): void 
   view!.setLife(state, year, change);
   const share = (v: number) => (100 * v).toLocaleString('es', { maximumFractionDigits: 1 });
   const kept = (field: 'forest' | 'soil' | 'birds' | 'fish') => share(total(state[field]) / total(origin![field]));
-  const event = !report ? ''
-    : report.rain < 0.65 ? ` · muy seco${report.burnt > 0.005 ? ', incendios' : ''}`
-    : report.burnt > 0.005 ? ' · incendios'
-    : report.rain > 1.1 ? ' · lluvioso' : '';
-  news.textContent = `Año ${year}${event}`;
+  if (report && report.burnt > 0.005) event = event === 'muy seco' ? 'muy seco, incendios' : 'incendios';
   stats.textContent = `Bosque ${kept('forest')} % · suelo ${kept('soil')} % · coral ${share(coral)} %\nAves ${kept('birds')} % · peces ${kept('fish')} %`;
-  if (!report) return;
-  waiting = false;
-  timer = window.setTimeout(nextYear, YEAR_PACE);
 }
 
 play.addEventListener('click', () => {
@@ -166,8 +201,19 @@ play.addEventListener('click', () => {
     setTool(null);
   }
   setPlaying(!playing);
-  nextYear();
 });
+
+const pace = $<HTMLInputElement>('pace');
+const setPace = () => {
+  clock.pace = PACES[Number(pace.value)];
+  $('speed').querySelector('output')!.textContent = `1 s = ${clock.pace.name}`;
+  $('speed').querySelector('small')!.textContent = clock.pace.shows;
+};
+pace.max = String(PACES.length - 1);
+pace.value = String(DEFAULT_PACE);
+pace.addEventListener('input', setPace);
+setPace();
+
 for (const button of tools) {
   button.addEventListener('click', () => setTool(tool === button.dataset.tool ? null : (button.dataset.tool as Disturbance)));
 }
@@ -192,12 +238,6 @@ function describe({ seed, height, rivers, volcanism }: Island): void {
   document.title = `${name} · Terrain`;
 }
 
-for (const input of document.querySelectorAll<HTMLInputElement>('[name=season]')) {
-  input.addEventListener('change', () => view?.setSeason(input.value as Season));
-}
-for (const input of document.querySelectorAll<HTMLInputElement>('[name=tide]')) {
-  input.addEventListener('change', () => view?.setTide(input.value === 'high'));
-}
 const LAYERS = ['soil', 'landing', 'risk'] as const;
 const showLayers = () => {
   for (const id of LAYERS) {
@@ -355,6 +395,8 @@ canvas.addEventListener('pointerup', (e) => {
   const cell = view?.cellAt(e.clientX, e.clientY);
   if (cell == null || !island) return;
   if (tool) {
+    // Lo que falte por enseñar del año va antes que lo que se le haga ahora.
+    reveal();
     if (island.height[cell] > 0) ask({ type: 'disturb', kind: tool, x: cell % island.size, y: (cell / island.size) | 0, radius: REACH });
     return;
   }
@@ -392,9 +434,7 @@ try {
   view = new IslandView(canvas, $('labels'));
   const needle = document.querySelector<HTMLElement>('#north span')!;
   view.onHeading = (angle) => (needle.style.transform = `rotate(${angle.toFixed(3)}rad)`);
-  // El navegador puede restaurar los controles al recargar: la vista los sigue.
-  view.setSeason((document.querySelector<HTMLInputElement>('[name=season]:checked')?.value ?? 'rains') as Season);
-  view.setTide(document.querySelector<HTMLInputElement>('[name=tide]:checked')?.value !== 'low');
+  view.onFrame = tick;
   showLayers();
   // Para colocar la cámara desde la consola o desde pruebas automáticas.
   if (measuring) Object.assign(window, { terrain: view });

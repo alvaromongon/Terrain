@@ -17,7 +17,8 @@ type Corner = readonly [x: number, y: number, z: number, color: Rgb, move: numbe
 
 interface Kind {
   name: string;
-  /** Animales por grupo, máximo de grupos y separación mínima entre ellos, en unidades de escena. */
+  /** Animales del grupo más pequeño y del más grande, máximo de grupos y separación mínima entre ellos, en unidades de escena. */
+  fewest: number;
   members: number;
   groups: number;
   spacing: number;
@@ -45,13 +46,13 @@ const fish = (back: Rgb, side: Rgb, tail: Rgb): Corner[] => [
 ];
 
 const BIRDS: Kind = {
-  name: 'birds', members: 9, groups: 44, spacing: 9, roam: [2.6, 4.6], speed: 1.5, spread: 2.1, size: 1.3, leave: 5,
-  // Paloma imperial, gris con alas oscuras, y paloma de fruta, verde.
-  bodies: [bird([0.93, 0.92, 0.9], [0.62, 0.66, 0.68], [0.2, 0.25, 0.28]), bird([1, 0.95, 0.6], [0.88, 0.93, 0.62], [0.36, 0.5, 0.3])],
+  name: 'birds', fewest: 3, members: 8, groups: 18, spacing: 15, roam: [2.6, 5], speed: 1.4, spread: 1.8, size: 0.95, leave: 5,
+  // Paloma imperial, gris con alas oscuras, y paloma de fruta, verdosa.
+  bodies: [bird([0.93, 0.92, 0.9], [0.62, 0.66, 0.68], [0.2, 0.25, 0.28]), bird([0.93, 0.95, 0.84], [0.72, 0.8, 0.66], [0.3, 0.4, 0.3])],
   triangles: [0, 1, 5, 0, 5, 2, 5, 1, 3, 5, 3, 4, 5, 4, 2, 6, 8, 7, 8, 9, 7, 8, 10, 9, 11, 12, 13, 13, 12, 14, 13, 14, 15],
 };
 const FISH: Kind = {
-  name: 'fish', members: 16, groups: 44, spacing: 5, roam: [0.7, 1.7], speed: 0.4, spread: 0.95, size: 1.5, leave: -0.3,
+  name: 'fish', fewest: 8, members: 16, groups: 44, spacing: 5, roam: [0.7, 1.7], speed: 0.4, spread: 0.95, size: 1.5, leave: -0.3,
   bodies: [fish([1, 0.85, 0.15], [1, 0.93, 0.45], [1, 0.75, 0.1]), fish([0.1, 0.55, 0.75], [0.35, 0.95, 0.9], [1, 0.5, 0.45]), fish([0.12, 0.15, 0.3], [0.95, 0.97, 1], [0.95, 0.95, 0.7])],
   triangles: [...Array.from({ length: 8 }, (_, k) => [0, 1 + k, 1 + ((k + 1) % 8)]).flat(), 5, 9, 10, 5, 10, 11],
 };
@@ -106,6 +107,8 @@ interface Group {
   x: number;
   z: number;
   home: number;
+  /** Animales cuando no le falta de nada. */
+  full: number;
   roam: number;
   phase: number;
   way: 1 | -1;
@@ -179,8 +182,8 @@ class Herd {
   /** Cuántos hay en cada grupo según lo que da su sitio, de 0 a 1. */
   settle(field: Float32Array): void {
     const { members } = this.kind;
-    this.groups.forEach(({ home }, g) => {
-      const count = Math.round(field[home] * members);
+    this.groups.forEach(({ home, full }, g) => {
+      const count = Math.round(field[home] * full);
       for (let k = 0; k < members; k++) this.goal[g * members + k] = k < count ? 1 : 0;
     });
   }
@@ -269,7 +272,7 @@ export class Wildlife {
 
 /** Reparte los grupos por los mejores sitios, separados entre sí. */
 export function settleGroups(
-  kind: Pick<Kind, 'groups' | 'spacing' | 'roam'>, field: Float32Array, size: number, rng: () => number,
+  kind: Pick<Kind, 'fewest' | 'members' | 'groups' | 'spacing' | 'roam'>, field: Float32Array, size: number, rng: () => number,
   fits: (x: number, z: number, roam: number) => boolean,
 ): Group[] {
   const m = size / ECO_SCALE;
@@ -282,7 +285,7 @@ export function settleGroups(
     const roam = kind.roam[0] + rng() * (kind.roam[1] - kind.roam[0]);
     if (Math.max(Math.abs(x), Math.abs(z)) > WORLD / 2 - 5) continue;
     if (groups.some((g) => Math.hypot(g.x - x, g.z - z) < kind.spacing) || !fits(x, z, roam)) continue;
-    groups.push({ x, z, home, roam, phase: rng() * Math.PI * 2, way: rng() < 0.5 ? 1 : -1, y: NaN });
+    groups.push({ x, z, home, full: kind.fewest + Math.floor(rng() * (kind.members - kind.fewest + 1)), roam, phase: rng() * Math.PI * 2, way: rng() < 0.5 ? 1 : -1, y: NaN });
   }
   return groups;
 }
