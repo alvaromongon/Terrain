@@ -20,6 +20,13 @@ const UPROOTED = 0.55;
 /** Lluvia por debajo de la cual el río no se desborda ese año. */
 const FLOODING_RAIN = 0.65;
 
+/** Suelo que la roca da en un año, en metros: cerca de una décima de milímetro. Lo perdido no vuelve a escala humana. */
+const NEW_SOIL = 0.00004;
+/** Mantillo que se repone cada año bajo las plantas: nueve décimas partes en unos 25 años. */
+const HUMUS_GAIN = 0.09;
+/** Coral que vuelve cada año, solo y con todos sus peces: con ellos, casi todo en década y media. */
+const CORAL_GAIN = { alone: 0.05, fish: 0.14 };
+
 /** Lo que se le puede hacer a un terreno. */
 export type Disturbance = 'fell' | 'burn';
 
@@ -46,7 +53,10 @@ export interface Year {
 export interface LifeState {
   forest: Float32Array<ArrayBuffer>;
   grass: Float32Array<ArrayBuffer>;
+  /** Profundidad del suelo: 1 es un metro. */
   soil: Float32Array<ArrayBuffer>;
+  /** Mantillo: hojarasca y materia orgánica que alimentan a las plantas y hacen de esponja. */
+  humus: Float32Array<ArrayBuffer>;
   /** Agua en la estación seca, por celda de la malla base. */
   stream: Float32Array<ArrayBuffer>;
   /** Barro que arrastra el agua, por celda de la malla base. */
@@ -95,12 +105,13 @@ const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v
 /**
  * El ecosistema de la isla, año a año. Pocas piezas que se influyen:
  *
- * - La cubierta vegetal ayuda a que la lluvia se infiltre; lo que se infiltra y no usan las
- *   plantas alimenta los ríos en la estación seca.
+ * - El mantillo hace de esponja: la lluvia se infiltra, y lo que no beben las plantas alimenta los
+ *   ríos en la estación seca. Sin árboles que beban baja más agua; sin mantillo, mucha menos.
+ * - Las plantas hacen mantillo en unas décadas; la roca tarda milenios en hacer suelo.
  * - Donde el suelo está desnudo, la lluvia que escurre lo arrastra ladera abajo hasta el mar.
- * - El suelo guarda la humedad de la que viven las plantas, y el bosque crea suelo.
+ * - El suelo guarda la humedad de la que viven las plantas.
  * - El bosque avanza desde donde ya lo hay; el pasto ocupa enseguida lo que queda libre.
- * - El barro que llega al mar enturbia la laguna y ahoga el coral, que tarda décadas en volver.
+ * - El barro que llega al mar enturbia la laguna y ahoga el coral, que tarda una o dos décadas en volver.
  * - Las aves viven del bosque y llevan sus semillas a los claros cercanos.
  * - Los peces viven del coral y del agua clara; al comerse las algas, ayudan al coral a volver.
  * - La crecida de cada año deja limo en las vegas. Muy de vez en cuando, una excepcional cubre también
@@ -115,6 +126,7 @@ export class Ecosystem {
   year = 0;
   /** Por celda, de 0 a 1. */
   readonly soil: Float32Array;
+  readonly humus: Float32Array;
   readonly forest: Float32Array;
   readonly grass: Float32Array;
   /** Agua que lleva cada celda de la malla base en la estación seca, con todo lo que le llega de arriba. */
@@ -179,6 +191,7 @@ export class Ecosystem {
     this.seed = island.seed + 301;
     const field = () => new Float32Array(m * m);
     this.soil = field();
+    this.humus = field();
     this.forest = field();
     this.grass = field();
     this.stream = new Float32Array(n * n);
@@ -249,6 +262,7 @@ export class Ecosystem {
       this.soil[i] = 1 - 0.9 * ramp(0.15, 1.2, this.slope[i]);
       this.forest[i] = ramp(0.4, 1, this.rain[i]) * this.warmth[i];
       this.grass[i] = 0.5;
+      this.humus[i] = 0.8;
       this.birds[i] = this.forest[i];
     }
     this.living = Int32Array.from(living);
@@ -315,11 +329,11 @@ export class Ecosystem {
 
   /** Copia del estado, para enseñarlo o compararlo. */
   state(): LifeState {
-    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish, loam } = this;
+    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish, loam, humus } = this;
     return {
       forest: forest.slice(), grass: grass.slice(), soil: soil.slice(), scorch: scorch.slice(), ash: ash.slice(),
       stream: stream.slice(), silt: silt.slice(), mud: mud.slice(), coral: coral.slice(),
-      birds: birds.slice(), sown: sown.slice(), fish: fish.slice(), loam: loam.slice(),
+      birds: birds.slice(), sown: sown.slice(), fish: fish.slice(), loam: loam.slice(), humus: humus.slice(),
     } as LifeState;
   }
 
@@ -353,18 +367,18 @@ export class Ecosystem {
 
   /** Lo que cambia al talar o quemar. */
   private fragile(): Float32Array[] {
-    return [this.forest, this.grass, this.soil, this.ash, this.fuel, this.scorch, this.birds];
+    return [this.forest, this.grass, this.humus, this.ash, this.fuel, this.scorch, this.birds];
   }
 
-  /** Arde una celda. Deja ceniza que abona, pero se lleva la hojarasca de la que vive el suelo. */
+  /** Arde una celda. Deja ceniza que abona, pero se lleva mantillo; el suelo lo arrastra después la lluvia. */
   private burn(i: number): void {
-    const { forest, grass, soil, fuel, ash, scorch } = this;
+    const { forest, grass, humus, fuel, ash, scorch } = this;
     const before = forest[i];
     forest[i] *= fireSurvival(before);
     // Abona lo que había para arder: quemar otra vez enseguida apenas deja ceniza.
     ash[i] = Math.min(1, ash[i] + 0.7 * fuel[i] + 0.6 * (before - forest[i]));
     grass[i] *= 0.1;
-    soil[i] *= 0.97;
+    humus[i] *= 0.8;
     fuel[i] = 0;
     scorch[i] = 1;
   }
@@ -377,20 +391,23 @@ export class Ecosystem {
 
   /** Reparte la lluvia: lo que se infiltra, lo que escurre y el suelo que se lleva. */
   private flowWater(year: number): void {
-    const { rain, soil, forest, grass, slope, damp, moisture, aquifer, washed } = this;
+    const { rain, soil, humus, forest, grass, slope, damp, moisture, aquifer, washed } = this;
     for (const i of this.land) {
       const fallen = rain[i] * year;
-      const cover = Math.min(1, forest[i] + 0.55 * grass[i]);
-      const soaked = fallen * (0.15 + 0.75 * cover * Math.min(1, soil[i] * 1.6));
+      // La hierba protege del golpe de la lluvia casi tanto como los árboles.
+      const cover = Math.min(1, forest[i] + 0.95 * grass[i]);
+      const soaked = fallen * (0.15 + 0.75 * humus[i] * (0.85 + 0.15 * cover) * Math.min(1, soil[i] * 1.6));
       moisture[i] = fallen * (0.35 + 0.65 * Math.min(1, soil[i] * 1.6)) + damp[i];
       aquifer[i] = aquifer[i] * 0.65 + Math.max(0, soaked - 0.3 * forest[i] - 0.15 * grass[i]);
       const bare = 1 - 0.97 * cover;
       // Cuanto menos suelo queda, más abrigado está entre las rocas: nunca se va todo.
-      washed[i] = Math.min(0.4, 0.4 * (fallen - soaked) * slope[i] * bare * bare) * soil[i] * soil[i];
+      washed[i] = Math.min(0.4, 0.2 * (fallen - soaked) * slope[i] * bare * bare) * soil[i] * soil[i];
       soil[i] -= washed[i];
+      // Lo primero que se va es la capa de arriba, que es la buena.
+      humus[i] *= 1 - Math.min(0.9, 8 * washed[i]);
       // En pendiente, el primer aguacero se lleva la ceniza.
       this.ash[i] *= 1 - Math.min(0.9, 8 * washed[i]);
-      this.loose[i] = this.loose[i] * 0.72 + washed[i];
+      this.loose[i] = this.loose[i] * 0.72 + 2 * washed[i];
     }
   }
 
@@ -415,7 +432,7 @@ export class Ecosystem {
 
   /** El río se desborda y deja limo; si es una crecida excepcional, también arranca árboles. */
   private leaveSilt(rain: number, greatFlood: boolean): void {
-    const { living, soil, forest, grass, valley, torrent, loam } = this;
+    const { living, soil, humus, forest, grass, valley, torrent, loam } = this;
     const yearly = rain > FLOODING_RAIN ? 0.0016 : 0;
     for (const i of living) {
       loam[i] *= 0.85;
@@ -425,7 +442,8 @@ export class Ecosystem {
       forest[i] *= 1 - UPROOTED * torrent[i];
       // La hierba queda enterrada y vuelve al año siguiente.
       grass[i] *= 1 - 0.7 * valley[i];
-      soil[i] += 0.3 * valley[i] * (1 - soil[i]);
+      soil[i] += 0.15 * valley[i] * (1 - soil[i]);
+      humus[i] += 0.3 * valley[i] * (1 - humus[i]);
       loam[i] = Math.max(loam[i], valley[i]);
     }
   }
@@ -444,7 +462,7 @@ export class Ecosystem {
       const excess = mud[i] - 2.5 * normal.mud[i];
       const healthy = 1 - ramp(0, MUD_LETHAL, excess);
       // Los peces se comen las algas que, si no, ocupan el sitio del coral.
-      coral[i] += (healthy - coral[i]) * (healthy < coral[i] ? 0.3 : 0.012 + 0.028 * fish[i]);
+      coral[i] += (healthy - coral[i]) * (healthy < coral[i] ? 0.3 : CORAL_GAIN.alone + CORAL_GAIN.fish * fish[i]);
       // El coral muerto aún da algún refugio; el agua turbia los echa a todos.
       const shelter = (0.4 + 0.6 * coral[i]) * (1 - ramp(0, MUD_FISH, excess));
       fish[i] += (shelter - fish[i]) * (shelter < fish[i] ? 0.6 : 0.2);
@@ -500,7 +518,7 @@ export class Ecosystem {
   }
 
   private grow(): void {
-    const { living, size: m, soil, forest, grass, moisture, warmth, rich, seeds, sown, ash, loam } = this;
+    const { living, size: m, soil, humus, forest, grass, moisture, warmth, rich, seeds, sown, ash, loam } = this;
     for (const i of living) {
       seeds[i] = (forest[i] * 2 + forest[i - 1] + forest[i + 1] + forest[i - m] + forest[i + m]) / 6;
     }
@@ -509,11 +527,13 @@ export class Ecosystem {
       const room = ramp(0.45, 0.95, moisture[i]) * ramp(0.12, 0.45, depth) * warmth[i];
       const f = forest[i];
       // Crece si caben más árboles y hay semillas; un año seco mata solo una parte.
-      forest[i] = f < room ? f + (room - f) * (0.03 * seeds[i] + 0.07 * sown[i] + 0.001) * (1 + 0.5 * Math.max(ash[i], loam[i])) : f + (room - f) * 0.08;
+      forest[i] = f < room ? f + (room - f) * (0.03 * seeds[i] + 0.07 * sown[i] + 0.001) * (0.4 + 0.6 * humus[i]) * (1 + 0.5 * Math.max(ash[i], loam[i])) : f + (room - f) * 0.08;
       const pasture = ramp(0.02, 0.3, moisture[i]) * ramp(0.02, 0.2, depth) * (1 - 0.9 * forest[i]) * (0.35 + 0.65 * warmth[i]);
       grass[i] += (pasture - grass[i]) * (0.5 + 0.3 * Math.max(ash[i], loam[i]));
       ash[i] *= 0.62;
-      soil[i] += 0.0016 * (1 + 2 * forest[i] + rich[i]) * (1 - depth);
+      const litter = Math.min(1, forest[i] + 0.9 * grass[i]);
+      humus[i] += (litter - humus[i]) * HUMUS_GAIN;
+      soil[i] += NEW_SOIL * (1 + 2 * forest[i] + rich[i]) * (1 - depth);
     }
   }
 }

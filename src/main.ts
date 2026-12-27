@@ -7,7 +7,7 @@ import { soilLevel, type SoilLevel } from './gen/soil';
 import { fineAshAt, oldLavaAt, type Volcanism } from './gen/volcanoes';
 import { FLOOD_YEARLY, floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
 import { ECO_SCALE, type Disturbance, type LifeState } from './gen/ecosystem';
-import { ASH_BOOST, DRY_BED, explain, LOAM_BOOST, LOAM_FELT, wildlife, streamLeft } from './gen/explain';
+import { groundLeft, ASH_BOOST, DRY_BED, explain, LOAM_BOOST, LOAM_FELT, wildlife, streamLeft } from './gen/explain';
 import { braked, Clock, dateAt, DEFAULT_PACE, PACES, seasonAt, tideAt, weatherAt } from './clock';
 import { islandName } from './names';
 import { IslandView } from './scene/view';
@@ -247,9 +247,10 @@ function showLife({ year, state, report, change, undos }: LifeMessage): void {
   life = state;
   view!.setLife(state, year, change);
   const share = (v: number) => (100 * v).toLocaleString('es', { maximumFractionDigits: 1 });
-  const kept = (field: 'forest' | 'soil' | 'birds' | 'fish') => share(total(state[field]) / total(origin![field]));
+  const kept = (field: 'forest' | 'soil' | 'humus' | 'birds' | 'fish') => share(total(state[field]) / total(origin![field]));
   if (report && report.burnt > 0.005) event = event === 'muy seco' ? 'muy seco, incendios' : 'incendios';
-  stats.textContent = `Bosque ${kept('forest')} % · suelo ${kept('soil')} % · coral ${share(coral)} %\nAves ${kept('birds')} % · peces ${kept('fish')} %`;
+  // De dos en dos: caben sin partirse y sin mover el menú.
+  stats.textContent = `Bosque ${kept('forest')} % · aves ${kept('birds')} %\nSuelo ${kept('soil')} % · mantillo ${kept('humus')} %\nCoral ${share(coral)} % · peces ${kept('fish')} %`;
 }
 
 play.addEventListener('click', () => {
@@ -346,11 +347,10 @@ const SOIL_TEXT: Record<SoilLevel, string> = {
 const lifeCell = (island: Island, cell: number) =>
   (((cell / island.size) | 0) / ECO_SCALE | 0) * (island.size / ECO_SCALE) + (((cell % island.size) / ECO_SCALE) | 0);
 
-/** Parte del suelo original que queda en una celda. */
+/** Parte de la riqueza original que conserva la tierra de una celda. */
 function soilLeft(cell: number): number {
   if (!island || !origin || !life) return 1;
-  const at = lifeCell(island, cell);
-  return origin.soil[at] > 0.05 ? Math.min(1, life.soil[at] / origin.soil[at]) : 1;
+  return groundLeft(origin, life, lifeCell(island, cell));
 }
 
 /** Calidad de la tierra y, si es buena, a qué se debe. */

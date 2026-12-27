@@ -3,7 +3,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { Scene } from '@babylonjs/core/scene';
 import { ECO_SCALE, fireSurvival, type LifeState } from '../gen/ecosystem';
-import { muddiness, murkiness, streamLeft } from '../gen/explain';
+import { groundLeft, muddiness, murkiness, streamLeft } from '../gen/explain';
 import { TREE_STRIDE, type Island } from '../gen/island';
 import type { LifeChange } from '../gen/worker';
 import { Stands } from './stands';
@@ -89,7 +89,7 @@ export class LifeMap {
       const cover = (s: LifeState) => Math.min(1, s.forest[i] + s.grass[i]);
       land[i * 4] = left(before.forest[i], now.forest[i], SPARSE);
       land[i * 4 + 1] = left(cover(before), cover(now), 0.12);
-      land[i * 4 + 2] = left(before.soil[i], now.soil[i], 0.05);
+      land[i * 4 + 2] = 255 * groundLeft(before, now, i);
       land[i * 4 + 3] = 255 * now.scorch[i];
       const from = source[i];
       if (from > 0) water[i * 4] = 255 * Math.min(1, streamLeft(before, now, from));
