@@ -24,6 +24,8 @@ export const LEVELS: readonly Level[] = [
 const BASE_LEVELS = 2;
 /** Cuánto se hunde el cauce de los ríos en el relieve cercano. */
 const CHANNEL_DEPTH = 0.13;
+/** Fondo que cuenta para dar forma a la orilla, en unidades de escena. */
+const SHALLOW = -0.05;
 /** Margen para no alternar entre dos niveles al moverse justo en el límite. */
 const HYSTERESIS = 1.15;
 
@@ -68,19 +70,26 @@ export class DetailedGround {
     return elevation(this.island.height[y * n + x]);
   }
 
+  /** Lo mismo, con el fondo del mar a ras de orilla. */
+  private shallow(x: number, y: number): number {
+    return Math.max(SHALLOW, this.base(x, y));
+  }
+
   at(x: number, y: number): number {
     const i = Math.floor(x);
     const j = Math.floor(y);
     const u = x - i;
     const v = y - j;
-    // Catmull-Rom: pasa por los puntos de la base sin las aristas de la bilineal.
-    const row = (r: number) => cubic(this.base(i - 1, r), this.base(i, r), this.base(i + 1, r), this.base(i + 2, r), u);
-    const smooth = cubic(row(j - 1), row(j), row(j + 1), row(j + 2), v);
     const a = this.base(i, j);
     const b = this.base(i + 1, j);
     const c = this.base(i, j + 1);
     const d = this.base(i + 1, j + 1);
     const flat = (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+    // Catmull-Rom: pasa por los puntos de la base sin las aristas de la bilineal. En tierra no mira lo
+    // hondo que es el mar: ante una caída brusca la curva rebota y levantaría un labio en la orilla.
+    const h = flat > 0 ? (p: number, r: number) => this.shallow(p, r) : (p: number, r: number) => this.base(p, r);
+    const row = (r: number) => cubic(h(i - 1, r), h(i, r), h(i + 1, r), h(i + 2, r), u);
+    const smooth = cubic(row(j - 1), row(j), row(j + 1), row(j + 2), v);
     if (flat <= 0) return Math.min(smooth, 0);
 
     const slope = Math.min(1, (Math.abs(b - a) + Math.abs(c - a)) * 1.6);
