@@ -66,8 +66,18 @@ export function seasonAt(time: number, rain: number, pace: Pace): Season | null 
   return weatherAt(time, rain, pace).flood > 0.3 ? 'flood' : 'rains';
 }
 
-/** Día del año, solo a las velocidades en las que se siguen los días. */
-export const dayAt = (time: number, pace: Pace) => (visible(DAY * 2, pace) ? Math.floor((time - Math.floor(time)) * 365) + 1 : null);
+/** La fecha, con el detalle que cambia cada segundo a esta velocidad: contar menos parecería que el tiempo está parado. */
+export function dateAt(time: number, { years }: Pace): string {
+  const year = Math.floor(time);
+  const part = time - year;
+  // El margen evita que el redondeo retrase el cambio.
+  const count = (parts: number) => Math.min(parts, Math.floor(part * parts + 1e-6) + 1);
+  if (years >= 1) return `Año ${year}`;
+  if (years > 7 * DAY) return `Año ${year}, mes ${count(12)}`;
+  if (years > DAY) return `Año ${year}, semana ${count(52)}`;
+  const day = `Año ${year}, día ${count(365)}`;
+  return years > HOUR ? day : `${day}, ${(count(365 * 24) - 1) % 24} h`;
+}
 
 /** Parte del año en la que se ve lo que ha cambiado: en plena seca, cuando hay fuegos. */
 const RECKONING = 0.75;
