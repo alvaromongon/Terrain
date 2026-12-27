@@ -111,6 +111,10 @@ export function explain(before: LifeState, now: LifeState, cell: number): string
       : now.carried[at] > CARRIED_FELT ? 'queda lejos para las aves; solo los murciélagos traen semillas'
       : 'el bosque queda lejos y casi no llegan semillas'}`);
   }
+  if (wooded && forestLeft > 0.3 && now.elders[at] < 0.7 * before.elders[at]) {
+    lines.push(`Bosque joven, de árboles pioneros: ${
+      now.carried[at] + now.sown[at] > SOWN_FELT ? 'los de la selva vieja tardan más de un siglo en volver' : 'casi nadie trae semillas de los de la selva vieja'}`);
+  }
   if (soilLeft < 0.97) lines.push(`Ha perdido el ${percent(1 - soilLeft)} del suelo: la lluvia lo arrastró y la roca tarda milenios en reponerlo`);
   if (now.humus[at] < 0.8 * before.humus[at]) lines.push('Tierra empobrecida: le falta mantillo, que las plantas reponen en unas décadas');
 

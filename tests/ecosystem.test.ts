@@ -437,6 +437,53 @@ describe('crecidas excepcionales', () => {
   });
 });
 
+describe('sucesión', () => {
+  /** Tala un claro en plena selva y devuelve su centro y sus celdas. */
+  const clearing = (eco: Ecosystem, r: number) => {
+    const { size: m } = eco;
+    const spot = eco.sown.indexOf(Math.max(...eco.sown));
+    eco.disturb('fell', (spot % m) * ECO_SCALE, ((spot / m) | 0) * ECO_SCALE, r * ECO_SCALE);
+    return patch(m, spot, r).filter((i) => eco.elders[i] > 0.5);
+  };
+
+  it('el bosque vuelve en décadas; sus especies, en más de un siglo', () => {
+    const eco = settled();
+    const before = eco.state();
+    const cells = clearing(eco, 3);
+    const share = (field: 'forest' | 'elders') => at(eco.state(), field, cells) / at(before, field, cells);
+    run(eco, 40);
+    expect(share('forest')).toBeGreaterThan(0.85);
+    expect(share('elders')).toBeLessThan(0.5);
+    const middle = cells[cells.length >> 1];
+    expect(explain(before, eco.state(), base(eco.size, middle)).join()).toMatch(/árboles pioneros/);
+    run(eco, 110);
+    expect(share('elders')).toBeGreaterThan(0.6);
+  });
+
+  it('sin murciélagos ni aves que traigan semillas, la selva vieja tarda mucho más', () => {
+    const [eco, silent] = [settled(), settled()];
+    const cells = clearing(eco, 7);
+    clearing(silent, 7);
+    for (let y = 0; y < 80; y++) {
+      eco.step(false);
+      silent.bats.fill(0);
+      silent.birds.fill(0);
+      silent.step(false);
+    }
+    expect(at(eco.state(), 'elders', cells)).toBeGreaterThan(1.8 * at(silent.state(), 'elders', cells));
+  });
+
+  it('un ciclón no convierte la selva vieja en bosque joven', () => {
+    const [eco, calm] = [settled(), settled()];
+    const wild = [...eco.forest.keys()].filter((i) => eco.forest[i] > 0.7 && eco.elders[i] > 0.9);
+    eco.step(true, { cyclone: true });
+    calm.step();
+    run(eco, 10);
+    run(calm, 10);
+    expect(at(eco.state(), 'elders', wild) / at(calm.state(), 'elders', wild)).toBeGreaterThan(0.9);
+  });
+});
+
 describe('El Niño', () => {
   const years = [0, 1, 2, 3].flatMap((k) => run(settled(k), 300));
   const mean = (list: Year[]) => list.reduce((a, y) => a + y.rain, 0) / list.length;

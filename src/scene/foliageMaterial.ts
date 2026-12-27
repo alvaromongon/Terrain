@@ -127,7 +127,10 @@ class FoliagePlugin extends MaterialPluginBase {
             // Tras un fuego las copas quedan chamuscadas hasta que rebrotan.
             float singed = textureLod(lifeMap, vec2(world3.x, 0.0 - world3.z) / ${WORLD.toFixed(1)} + 0.5, 0.0).a;
             colorUpdated.rgb = mix(colorUpdated.rgb, vec3(0.30, 0.20, 0.12), smoothstep(0.1, 0.8, singed) * 0.88);
-            size = texelFetch(treeMap, clamp(ivec2((vec2(world3.x, 0.0 - world3.z) / ${WORLD.toFixed(1)} + 0.5) * vec2(side - 1)), ivec2(0), side - 1), 0).r;
+            vec2 tree = texelFetch(treeMap, clamp(ivec2((vec2(world3.x, 0.0 - world3.z) / ${WORLD.toFixed(1)} + 0.5) * vec2(side - 1)), ivec2(0), side - 1), 0).rg;
+            size = tree.r;
+            // Los pioneros tienen la hoja más clara y amarillenta.
+            colorUpdated.rgb = mix(colorUpdated.rgb, colorUpdated.rgb * vec3(1.45, 1.22, 0.75) + vec3(0.05, 0.05, 0.0), tree.g * 0.5);
           } else {
             // Las matas bajas siguen al pasto: ralean a medida que falta.
             float left = textureLod(lifeMap, vec2(world3.x, 0.0 - world3.z) / ${WORLD.toFixed(1)} + 0.5, 0.0).g;
