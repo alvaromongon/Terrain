@@ -2,6 +2,8 @@ import { hash2 } from '../gen/random';
 
 /** Años que tarda un árbol en hacerse grande. */
 const MATURITY = 25;
+/** Años de crecimiento que le quedan a un árbol partido. */
+const STUMP = 5;
 /** Bosque de más que hace falta para que vuelva un árbol: sin margen, una racha seca lo quitaría y pondría. */
 const MARGIN = 0.1;
 
@@ -36,8 +38,14 @@ export class Stands {
   /**
    * `left`: parte del bosque original que queda alrededor de cada árbol. `survival`: si acaba de
    * arder, qué parte de los árboles sigue en pie; el que cae puede rebrotar al año siguiente.
+   * `snapped`: si acaba de pasar un ciclón, qué parte ha partido; el partido rebrota desde el tronco.
    */
-  pass(years: number, left: (tree: number) => number, survival: (tree: number) => number = () => 1): void {
+  pass(
+    years: number,
+    left: (tree: number) => number,
+    survival: (tree: number) => number = () => 1,
+    snapped: (tree: number) => number = () => 0,
+  ): void {
     this.year += years;
     if (years > 0) this.saved.length = 0;
     const { size, age, need } = this;
@@ -46,6 +54,7 @@ export class Stands {
       if (now < need[i] || hash2(i, 977 + this.year) > survival(i)) age[i] = 0;
       else if (age[i] > 0) age[i] = Math.min(MATURITY, age[i] + years);
       else if (years > 0 && now > need[i] + MARGIN) age[i] = 1;
+      if (age[i] > STUMP && hash2(i, 1499 + this.year) < snapped(i)) age[i] = STUMP;
       const rest = 1 - age[i] / MATURITY;
       size[i] = 1 - rest * rest;
     }

@@ -27,6 +27,13 @@ const HUMUS_GAIN = 0.09;
 /** Coral que vuelve cada año, solo y con todos sus peces: con ellos, casi todo en década y media. */
 const CORAL_GAIN = { alone: 0.05, fish: 0.14 };
 
+/** Cada cuántos años, de media, golpea la isla un ciclón de los que dañan el bosque. */
+export const CYCLONE_EVERY = 25;
+/** Lo peor que hace el viento más fuerte en lo más expuesto: árboles muertos, y partidos que rebrotan. */
+const GALE = { killed: 0.2, snapped: 0.75 };
+/** Deslizamientos: parte de lo más empinado que se suelta en un gran temporal, y cuántas veces más sin raíces. */
+const SLIDE = { chance: 0.05, rootless: 4.5 };
+
 /** Lo que se le puede hacer a un terreno. */
 export type Disturbance = 'fell' | 'burn';
 
@@ -37,6 +44,10 @@ export interface Year {
   rain: number;
   /** Si ha habido una crecida excepcional. */
   greatFlood: boolean;
+  /** Fuerza del ciclón que ha golpeado la isla, hasta 1; 0 si no ha habido. */
+  cyclone: number;
+  /** Parte de la tierra que se ha deslizado ladera abajo. */
+  slid: number;
   /** Parte de la tierra que ha ardido. */
   burnt: number;
   /** Medias de la tierra, de 0 a 1. */
@@ -71,12 +82,22 @@ export interface LifeState {
   ash: Float32Array<ArrayBuffer>;
   /** Limo fértil de la última crecida excepcional, de 0 a 1. */
   loam: Float32Array<ArrayBuffer>;
+  /** Parte de los árboles que ha partido un ciclón, mientras rebrotan; en el arrecife, coral que ha roto. */
+  broken: Float32Array<ArrayBuffer>;
+  /** Parte de la celda que se deslizó; se borra en unos años. */
+  scar: Float32Array<ArrayBuffer>;
   /** Aves del bosque, de 0 a 1. */
   birds: Float32Array<ArrayBuffer>;
   /** Semillas que traen, de 0 a 1. */
   sown: Float32Array<ArrayBuffer>;
   /** Peces del arrecife, de 0 a 1; fuera de él, 0. */
   fish: Float32Array<ArrayBuffer>;
+}
+
+/** Temporales que se piden a mano. */
+export interface Asked {
+  greatFlood?: boolean;
+  cyclone?: boolean;
 }
 
 /** Barro de más, sobre el habitual, con el que no sobrevive el coral. */
@@ -116,6 +137,10 @@ const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v
  * - Los peces viven del coral y del agua clara; al comerse las algas, ayudan al coral a volver.
  * - La crecida de cada año deja limo en las vegas. Muy de vez en cuando, una excepcional cubre también
  *   lo que las rodea: arranca árboles, lleva barro a la laguna y deja un limo que abona unos años.
+ * - Un ciclón mata pocos árboles y parte muchos, sobre todo en las laderas que miran al viento, y
+ *   rompe el coral de los arrecifes abiertos. Deja leña en el suelo y a las aves sin copas.
+ * - Los grandes temporales sueltan laderas empinadas, más cuantas menos raíces las sujetan. Las raíces
+ *   de un bosque talado aún aguantan unos años.
  * - El pasto seco arde y se lleva por delante los árboles jóvenes; el bosque húmedo casi no arde.
  *
  * Mismo resultado en cualquier navegador: solo usa `+ - * /`, `Math.sqrt` y azar con semilla.
@@ -127,6 +152,8 @@ export class Ecosystem {
   /** Por celda, de 0 a 1. */
   readonly soil: Float32Array;
   readonly humus: Float32Array;
+  readonly broken: Float32Array;
+  readonly scar: Float32Array;
   readonly forest: Float32Array;
   readonly grass: Float32Array;
   /** Agua que lleva cada celda de la malla base en la estación seca, con todo lo que le llega de arriba. */
@@ -173,6 +200,10 @@ export class Ecosystem {
   private readonly seed: number;
   private readonly rain: Float32Array;
   private readonly slope: Float32Array;
+  /** Hacia dónde sube la ladera. */
+  private readonly uphill: { x: Float32Array; y: Float32Array };
+  /** Raíces que sujetan la tierra: siguen al bosque con unos años de retraso. */
+  private readonly roots: Float32Array;
   private readonly warmth: Float32Array;
   /** Lo que el volcán añade al suelo. */
   private readonly rich: Float32Array;
@@ -192,6 +223,10 @@ export class Ecosystem {
     const field = () => new Float32Array(m * m);
     this.soil = field();
     this.humus = field();
+    this.broken = field();
+    this.scar = field();
+    this.uphill = { x: field(), y: field() };
+    this.roots = field();
     this.forest = field();
     this.grass = field();
     this.stream = new Float32Array(n * n);
@@ -250,6 +285,8 @@ export class Ecosystem {
       this.rain[i] /= mean;
       const gx = height[i + 1] - height[i - 1];
       const gy = height[i + m] - height[i - m];
+      this.uphill.x[i] = gx * m * PEAK * 0.5;
+      this.uphill.y[i] = gy * m * PEAK * 0.5;
       this.slope[i] = Math.sqrt(gx * gx + gy * gy) * m * PEAK * 0.5;
       if (BARREN.has(island.biome[at])) continue;
       living.push(i);
@@ -261,6 +298,7 @@ export class Ecosystem {
       this.damp[i] = 0.35 * valley;
       this.soil[i] = 1 - 0.9 * ramp(0.15, 1.2, this.slope[i]);
       this.forest[i] = ramp(0.4, 1, this.rain[i]) * this.warmth[i];
+      this.roots[i] = this.forest[i];
       this.grass[i] = 0.5;
       this.humus[i] = 0.8;
       this.birds[i] = this.forest[i];
@@ -298,14 +336,17 @@ export class Ecosystem {
     };
   }
 
-  /** Pasa un año. `provoked` trae una crecida excepcional sin esperar a que toque. */
-  step(downstream = true, provoked = false): Year {
+  /** Pasa un año. `asked` trae una crecida excepcional o un ciclón sin esperar a que toquen. */
+  step(downstream = true, asked: Asked = {}): Year {
     this.year++;
     this.undoable.length = 0;
-    const greatFlood = provoked || (this.settled && hash2(this.year, this.seed + 5) * GREAT_FLOOD_EVERY < 1);
+    const greatFlood = asked.greatFlood || (this.settled && hash2(this.year, this.seed + 5) * GREAT_FLOOD_EVERY < 1);
     // Hace falta un año de mucha lluvia para que el río se salga tanto.
-    const rain = greatFlood ? 1.3 : this.weather();
+    const cyclone = this.cyclone(asked.cyclone);
+    const rain = greatFlood ? 1.3 : cyclone > 0 ? 1.2 : this.weather();
     this.flowWater(rain);
+    const slid = this.landslides(greatFlood ? 1 : cyclone > 0 ? 0.4 + 0.6 * cyclone : rain > 1.1 ? 0.1 : 0);
+    this.gale(cyclone);
     if (downstream) {
       this.runRivers(greatFlood);
       this.muddySea();
@@ -324,16 +365,16 @@ export class Ecosystem {
     for (const i of this.land) lost += washed[i];
     for (const i of reefs) alive += coral[i];
     const count = living.length;
-    return { year: this.year, rain, greatFlood, burnt: burnt / count, forest: f / count, grass: g / count, soil: s / count, silt: lost / count, coral: reefs.length ? alive / reefs.length : 1 };
+    return { year: this.year, rain, greatFlood, cyclone, slid: slid / count, burnt: burnt / count, forest: f / count, grass: g / count, soil: s / count, silt: lost / count, coral: reefs.length ? alive / reefs.length : 1 };
   }
 
   /** Copia del estado, para enseñarlo o compararlo. */
   state(): LifeState {
-    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish, loam, humus } = this;
+    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish, loam, humus, broken, scar } = this;
     return {
       forest: forest.slice(), grass: grass.slice(), soil: soil.slice(), scorch: scorch.slice(), ash: ash.slice(),
       stream: stream.slice(), silt: silt.slice(), mud: mud.slice(), coral: coral.slice(),
-      birds: birds.slice(), sown: sown.slice(), fish: fish.slice(), loam: loam.slice(), humus: humus.slice(),
+      birds: birds.slice(), sown: sown.slice(), fish: fish.slice(), loam: loam.slice(), humus: humus.slice(), broken: broken.slice(), scar: scar.slice(),
     } as LifeState;
   }
 
@@ -390,6 +431,63 @@ export class Ecosystem {
   }
 
   /** Reparte la lluvia: lo que se infiltra, lo que escurre y el suelo que se lleva. */
+  /** Fuerza del ciclón de este año, o 0. Casi todos son de los menos fuertes. */
+  private cyclone(asked = false): number {
+    const { year, seed } = this;
+    const force = hash2(year, seed + 7);
+    if (asked) return 0.7 + 0.3 * force;
+    return this.settled && hash2(year, seed + 6) * CYCLONE_EVERY < 1 ? 0.4 + 0.6 * force * force : 0;
+  }
+
+  /** El viento del ciclón: qué árboles parte y qué coral rompe su oleaje. */
+  private gale(cyclone: number): void {
+    const { living, reefs, size: m, forest, broken, fuel, coral, swell, uphill, year, seed } = this;
+    for (const i of living) broken[i] *= 0.55;
+    for (const i of reefs) broken[i] *= 0.9;
+    if (cyclone === 0) return;
+    const [a, b] = [hash2(year, seed + 8) - 0.5, hash2(year, seed + 9) - 0.5];
+    const length = Math.sqrt(a * a + b * b) + 1e-6;
+    const [wx, wy] = [a / length, b / length];
+    for (const i of living) {
+      // Donde la ladera sube con el viento, pega de lleno; detrás del monte, poco.
+      const open = cyclone * Math.min(1, Math.max(0.15, 0.55 + 1.2 * (uphill.x[i] * wx + uphill.y[i] * wy)));
+      forest[i] *= 1 - GALE.killed * open;
+      broken[i] = Math.max(broken[i], GALE.snapped * open * Math.min(1, 2 * forest[i]));
+      fuel[i] += (1 - fuel[i]) * 0.4 * broken[i];
+    }
+    for (const i of reefs) {
+      const [x, y] = [(i % m) - m / 2, ((i / m) | 0) - m / 2];
+      const windward = 0.5 - (0.5 * (x * wx + y * wy)) / Math.sqrt(x * x + y * y + 1);
+      const lost = cyclone * (0.35 + 0.65 * swell[i]) * (0.4 + 0.6 * windward);
+      coral[i] *= 1 - lost;
+      broken[i] = Math.max(broken[i], lost);
+    }
+  }
+
+  /** Laderas que se sueltan en un temporal, de 0 a 1. Devuelve cuántas celdas de tierra suman. */
+  private landslides(storm: number): number {
+    const { living, slope, rain, soil, humus, forest, grass, scar, roots, loose, seed, year } = this;
+    let slid = 0;
+    for (const i of living) {
+      // La hierba la cubre en un par de años.
+      scar[i] *= 0.55;
+      roots[i] += (forest[i] - roots[i]) * (forest[i] < roots[i] ? 0.3 : 0.1);
+      if (storm === 0 || slope[i] < 0.25) continue;
+      const chance = SLIDE.chance * storm * ramp(0.25, 0.9, slope[i]) * Math.min(1.5, rain[i]) * (1 + SLIDE.rootless * (1 - roots[i])) * soil[i];
+      if (hash2(i, seed + 11 + year * 13) >= chance) continue;
+      const part = 0.25 + 0.45 * hash2(i, seed + 12 + year * 13);
+      forest[i] *= 1 - part;
+      grass[i] *= 1 - part;
+      humus[i] *= 1 - part;
+      soil[i] *= 1 - 0.6 * part;
+      // Buena parte de lo que cae no llega al río: se queda al pie de la ladera.
+      loose[i] += 0.5 * part;
+      scar[i] = Math.max(scar[i], part);
+      slid += part;
+    }
+    return slid;
+  }
+
   private flowWater(year: number): void {
     const { rain, soil, humus, forest, grass, slope, damp, moisture, aquifer, washed } = this;
     for (const i of this.land) {
@@ -507,7 +605,8 @@ export class Ecosystem {
     const { living, size: m, forest, birds, seeds, sown } = this;
     for (const i of living) seeds[i] = (birds[i - 1] + birds[i + 1] + birds[i - m] + birds[i + m]) / 4;
     for (const i of living) {
-      const home = ramp(0.1, 0.8, (forest[i] * 2 + forest[i - 1] + forest[i + 1] + forest[i - m] + forest[i + m]) / 6);
+      // Sin copas no hay fruta ni dónde anidar.
+      const home = (1 - 0.6 * this.broken[i]) * ramp(0.1, 0.8, (forest[i] * 2 + forest[i - 1] + forest[i + 1] + forest[i - m] + forest[i + m]) / 6);
       // Se van enseguida; vuelven poco a poco, antes si las hay cerca.
       birds[i] += (home - birds[i]) * (home < birds[i] ? 0.5 : 0.04 + 0.2 * seeds[i]);
     }

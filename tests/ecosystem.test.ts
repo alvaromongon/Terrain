@@ -44,7 +44,8 @@ describe('ecosistema', () => {
     const early = years.slice(0, 30);
     for (const field of ['forest', 'soil'] as const) {
       const mean = (list: Year[]) => list.reduce((a, y) => a + y[field], 0) / list.length;
-      expect(mean(late) / mean(early)).toBeGreaterThan(0.9);
+      // El año 0 no ha visto ningún ciclón: con ellos, el bosque vive algo por debajo.
+      expect(mean(late) / mean(early)).toBeGreaterThan(0.85);
       expect(mean(late) / mean(early)).toBeLessThan(1.1);
     }
     expect(sum(eco.forest) / sum(before.forest)).toBeGreaterThan(0.85);
@@ -228,10 +229,16 @@ describe('animales', () => {
   it.each([0, 1, 2, 3])('isla %i: sin tocarla, sigue habiendo las mismas aves y peces', (k) => {
     const eco = settled(k);
     const before = eco.state();
-    run(eco, 150);
+    run(eco, 100);
+    // Tras un ciclón faltan peces unos años: se mira si de media siguen y si llegan a volver.
+    const fish = Array.from({ length: 50 }, () => {
+      eco.step();
+      return sum(eco.fish) / sum(before.fish);
+    });
     expect(sum(eco.birds) / sum(before.birds)).toBeGreaterThan(0.85);
     expect(sum(eco.birds) / sum(before.birds)).toBeLessThan(1.15);
-    expect(sum(eco.fish) / sum(before.fish)).toBeGreaterThan(0.97);
+    expect(fish.reduce((a, b) => a + b, 0) / 50).toBeGreaterThan(0.8);
+    expect(Math.max(...fish)).toBeGreaterThan(0.95);
   });
 
   it('al talar se van las aves, y vuelven cuando vuelve el bosque', () => {
@@ -331,7 +338,7 @@ describe('crecidas excepcionales', () => {
   const flooded = (years: number) => {
     const [eco, calm] = [settled(), settled()];
     const before = eco.state();
-    const first = eco.step(true, true);
+    const first = eco.step(true, { greatFlood: true });
     calm.step();
     run(eco, years - 1);
     run(calm, years - 1);
@@ -367,9 +374,66 @@ describe('crecidas excepcionales', () => {
   it('una vega que ha perdido el suelo lo recupera antes', () => {
     const [eco, calm] = [settled(), settled()];
     for (const e of [eco, calm]) for (const i of vega) e.soil[i] *= 0.4;
-    eco.step(true, true);
+    eco.step(true, { greatFlood: true });
     calm.step();
     expect(at(eco.state(), 'soil', vega)).toBeGreaterThan(1.15 * at(calm.state(), 'soil', vega));
+  });
+});
+
+describe('ciclones y deslizamientos', () => {
+  type Inside = { living: Int32Array; roots: Float32Array; uphill: { x: Float32Array; y: Float32Array } };
+  const inside = (eco: Ecosystem) => eco as unknown as Inside;
+
+  it('golpean más o menos una vez cada veinticinco años', () => {
+    const hits = [0, 1, 2, 3].flatMap((k) => run(settled(k), 300)).filter((y) => y.cyclone > 0).length;
+    expect(hits).toBeGreaterThan(30);
+    expect(hits).toBeLessThan(70);
+  });
+
+  it.each([0, 1, 2, 3])('isla %i: mata pocos árboles, parte muchos más y rompe coral; en décadas se recupera', (k) => {
+    const [eco, calm] = [settled(k), settled(k)];
+    const reefs = [...eco.fish.keys()].filter((i) => eco.fish[i] > 0);
+    const wooded = [...inside(eco).living].filter((i) => eco.forest[i] > 0.7);
+    const year = eco.step(true, { cyclone: true });
+    calm.step();
+    const killed = 1 - at(eco.state(), 'forest', wooded) / at(calm.state(), 'forest', wooded);
+    expect(killed).toBeGreaterThan(0.04);
+    expect(killed).toBeLessThan(0.15);
+    const broken = at(eco.state(), 'broken', wooded) / wooded.length;
+    expect(broken).toBeGreaterThan(2 * killed);
+    expect(broken).toBeLessThan(0.55);
+    expect(year.coral).toBeGreaterThan(0.4);
+    expect(year.coral).toBeLessThan(0.75);
+    expect(sum(eco.birds)).toBeLessThan(0.95 * sum(calm.birds));
+    expect(at(eco.state(), 'coral', reefs) / reefs.length).toBeCloseTo(year.coral, 5);
+    run(eco, 30);
+    run(calm, 30);
+    expect(at(eco.state(), 'forest', wooded) / at(calm.state(), 'forest', wooded)).toBeGreaterThan(0.95);
+  });
+
+  it('un gran temporal suelta laderas empinadas, y muchas más si hace años que no hay raíces', () => {
+    const [wooded, fresh, bare] = [settled(), settled(), settled()];
+    for (const i of inside(bare).living) bare.forest[i] = inside(bare).roots[i] = 0;
+    for (const i of inside(fresh).living) fresh.forest[i] = 0;
+    const [a, b, c] = [wooded, fresh, bare].map((eco) => eco.step(true, { greatFlood: true }).slid);
+    expect(a).toBeGreaterThan(0.0005);
+    expect(a).toBeLessThan(0.01);
+    expect(c).toBeGreaterThan(2 * a);
+    // Recién talado, las raíces aún aguantan.
+    expect(b).toBeLessThan(c);
+  });
+
+  it('explica el ciclón y la ladera deslizada', () => {
+    const eco = settled();
+    const before = eco.state();
+    eco.step(true, { cyclone: true });
+    const now = eco.state();
+    const most = (field: Float32Array, cells: number[]) => cells.reduce((a, i) => (field[i] > field[a] ? i : a), cells[0]);
+    const living = [...inside(eco).living];
+    const reefs = [...eco.fish.keys()].filter((i) => before.fish[i] > 0);
+    expect(explain(before, now, base(eco.size, most(now.scar, living))).join()).toMatch(/se deslizó la ladera/);
+    expect(explain(before, now, base(eco.size, most(now.broken, living))).join()).toMatch(/ciclón partió/);
+    expect(explain(before, now, base(eco.size, most(now.broken, reefs))).join()).toMatch(/oleaje de un ciclón/);
   });
 });
 
