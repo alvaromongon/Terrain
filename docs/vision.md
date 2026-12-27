@@ -74,7 +74,6 @@ Se empezaba con 5 personas, la mitad trabajaba, y al llenar el cupo de comida na
 
 El simulador de la isla (`src/gen`): datos deterministas y con tests. No sabe nada de gráficos.
 
-- Suelo fértil tras la crecida **[P]**.
 - **[A]** Erupciones: en las islas con volcán activo hay una pequeña probabilidad de que entre en erupción y cubra parte de la isla. Los tipos de isla y el suelo volcánico ya están hechos; ver el [README](../README.md).
   - **[P]** Avisa antes, baja por los valles, arruina la cosecha cercana y años después mejora el suelo. Necesita turnos y cultivos.
 - Erosión por tala, años secos, ciclones y volcán (tabla de arriba).

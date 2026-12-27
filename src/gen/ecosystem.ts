@@ -13,6 +13,13 @@ const NORMAL = 30;
 /** Hasta dónde llega el barro desde la costa, en celdas del ecosistema. */
 const COAST = 26;
 
+/** Una crecida excepcional cada tantos años, de media. */
+const GREAT_FLOOD_EVERY = 50;
+/** Parte de los árboles que arranca una crecida excepcional junto al cauce; en su borde, ninguno. */
+const UPROOTED = 0.55;
+/** Lluvia por debajo de la cual el río no se desborda ese año. */
+const FLOODING_RAIN = 0.65;
+
 /** Lo que se le puede hacer a un terreno. */
 export type Disturbance = 'fell' | 'burn';
 
@@ -21,6 +28,8 @@ export interface Year {
   year: number;
   /** Lluvia respecto a un año normal. */
   rain: number;
+  /** Si ha habido una crecida excepcional. */
+  greatFlood: boolean;
   /** Parte de la tierra que ha ardido. */
   burnt: number;
   /** Medias de la tierra, de 0 a 1. */
@@ -50,6 +59,8 @@ export interface LifeState {
   scorch: Float32Array<ArrayBuffer>;
   /** Ceniza que abona la tierra. */
   ash: Float32Array<ArrayBuffer>;
+  /** Limo fértil de la última crecida excepcional, de 0 a 1. */
+  loam: Float32Array<ArrayBuffer>;
   /** Aves del bosque, de 0 a 1. */
   birds: Float32Array<ArrayBuffer>;
   /** Semillas que traen, de 0 a 1. */
@@ -92,6 +103,8 @@ const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v
  * - El barro que llega al mar enturbia la laguna y ahoga el coral, que tarda décadas en volver.
  * - Las aves viven del bosque y llevan sus semillas a los claros cercanos.
  * - Los peces viven del coral y del agua clara; al comerse las algas, ayudan al coral a volver.
+ * - La crecida de cada año deja limo en las vegas. Muy de vez en cuando, una excepcional cubre también
+ *   lo que las rodea: arranca árboles, lleva barro a la laguna y deja un limo que abona unos años.
  * - El pasto seco arde y se lleva por delante los árboles jóvenes; el bosque húmedo casi no arde.
  *
  * Mismo resultado en cualquier navegador: solo usa `+ - * /`, `Math.sqrt` y azar con semilla.
@@ -127,6 +140,10 @@ export class Ecosystem {
   /** Suelo arrancado que sigue en barrancos y cauces: tarda años en salir al mar. */
   private readonly loose: Float32Array;
   readonly scorch: Float32Array;
+  /** Limo de la última crecida excepcional: abona mientras dura. */
+  readonly loam: Float32Array;
+  /** Mientras la isla se asienta no hay crecidas excepcionales: falsearían lo que es normal. */
+  private settled = false;
   /** Celdas donde puede vivir algo, para no recorrer el mar. */
   private readonly living: Int32Array;
   /** Toda la tierra, también la nieve y la lava: ahí no crece nada, pero llueve. */
@@ -145,8 +162,12 @@ export class Ecosystem {
   private readonly rain: Float32Array;
   private readonly slope: Float32Array;
   private readonly warmth: Float32Array;
-  /** Lo que el volcán y las crecidas añaden al suelo. */
+  /** Lo que el volcán añade al suelo. */
   private readonly rich: Float32Array;
+  /** Vegas: 1 donde el río deja limo cada año, y menos hasta donde llega la crecida excepcional. */
+  private readonly valley: Float32Array;
+  /** Fuerza de una crecida excepcional: 1 en el cauce y 0 donde ya no llega. */
+  private readonly torrent: Float32Array;
   /** Humedad extra de las vegas. */
   private readonly damp: Float32Array;
   private readonly moisture: Float32Array;
@@ -179,6 +200,9 @@ export class Ecosystem {
     this.slope = field();
     this.warmth = field();
     this.rich = field();
+    this.valley = field();
+    this.torrent = field();
+    this.loam = field();
     this.damp = field();
     this.moisture = field();
     this.seeds = field();
@@ -217,9 +241,10 @@ export class Ecosystem {
       if (BARREN.has(island.biome[at])) continue;
       living.push(i);
       const [x, y] = [(i % m) / m, ((i / m) | 0) / m];
-      const valley = 1 - ramp(FLOOD_YEARLY, FLOOD_RARE, island.flood[at]);
+      const valley = (this.valley[i] = 1 - ramp(FLOOD_YEARLY, FLOOD_RARE, island.flood[at]));
+      this.torrent[i] = 1 - ramp(0, FLOOD_RARE, island.flood[at]);
       this.warmth[i] = ramp(8, 18, temperature(height[i]));
-      this.rich[i] = Math.max(oldLavaAt(island.volcanoes, x, y), 0.6 * fineAshAt(island.volcanoes, x, y), valley);
+      this.rich[i] = Math.max(oldLavaAt(island.volcanoes, x, y), 0.6 * fineAshAt(island.volcanoes, x, y));
       this.damp[i] = 0.35 * valley;
       this.soil[i] = 1 - 0.9 * ramp(0.15, 1.2, this.slope[i]);
       this.forest[i] = ramp(0.4, 1, this.rain[i]) * this.warmth[i];
@@ -254,20 +279,24 @@ export class Ecosystem {
       ecosystem.year = 0;
       ecosystem.scorch.fill(0);
       ecosystem.ash.fill(0);
+      ecosystem.settled = true;
       return ecosystem;
     };
   }
 
-  /** Pasa un año. */
-  step(downstream = true): Year {
+  /** Pasa un año. `provoked` trae una crecida excepcional sin esperar a que toque. */
+  step(downstream = true, provoked = false): Year {
     this.year++;
     this.undoable.length = 0;
-    const rain = this.weather();
+    const greatFlood = provoked || (this.settled && hash2(this.year, this.seed + 5) * GREAT_FLOOD_EVERY < 1);
+    // Hace falta un año de mucha lluvia para que el río se salga tanto.
+    const rain = greatFlood ? 1.3 : this.weather();
     this.flowWater(rain);
     if (downstream) {
-      this.runRivers();
+      this.runRivers(greatFlood);
       this.muddySea();
     }
+    this.leaveSilt(rain, greatFlood);
     const burnt = this.wildfires(rain);
     this.flyBirds();
     this.grow();
@@ -281,16 +310,16 @@ export class Ecosystem {
     for (const i of this.land) lost += washed[i];
     for (const i of reefs) alive += coral[i];
     const count = living.length;
-    return { year: this.year, rain, burnt: burnt / count, forest: f / count, grass: g / count, soil: s / count, silt: lost / count, coral: reefs.length ? alive / reefs.length : 1 };
+    return { year: this.year, rain, greatFlood, burnt: burnt / count, forest: f / count, grass: g / count, soil: s / count, silt: lost / count, coral: reefs.length ? alive / reefs.length : 1 };
   }
 
   /** Copia del estado, para enseñarlo o compararlo. */
   state(): LifeState {
-    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish } = this;
+    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish, loam } = this;
     return {
       forest: forest.slice(), grass: grass.slice(), soil: soil.slice(), scorch: scorch.slice(), ash: ash.slice(),
       stream: stream.slice(), silt: silt.slice(), mud: mud.slice(), coral: coral.slice(),
-      birds: birds.slice(), sown: sown.slice(), fish: fish.slice(),
+      birds: birds.slice(), sown: sown.slice(), fish: fish.slice(), loam: loam.slice(),
     } as LifeState;
   }
 
@@ -366,18 +395,38 @@ export class Ecosystem {
   }
 
   /** Lleva agua y barro aguas abajo por los ríos de la isla: cada celda recibe todo lo suyo antes de pasarlo. */
-  private runRivers(): void {
+  private runRivers(greatFlood: boolean): void {
     const { size: m, stream, silt, aquifer, loose, receiver, downhill } = this;
     const n = m * ECO_SCALE;
     const part = 1 / (ECO_SCALE * ECO_SCALE);
     stream.fill(0);
     silt.fill(0);
+    // Una gran crecida limpia los cauces: sale de golpe el barro de varios años.
+    const flushed = greatFlood ? 0.7 : 0.28;
     for (const i of downhill) {
       const at = ((((i / n) | 0) / ECO_SCALE) | 0) * m + (((i % n) / ECO_SCALE) | 0);
       stream[i] += aquifer[at] * 0.35 * part;
-      silt[i] += loose[at] * 0.28 * part;
+      silt[i] += loose[at] * flushed * part;
       stream[receiver[i]] += stream[i];
       silt[receiver[i]] += silt[i];
+    }
+    if (greatFlood) for (const i of this.land) loose[i] *= (1 - flushed) / 0.72;
+  }
+
+  /** El río se desborda y deja limo; si es una crecida excepcional, también arranca árboles. */
+  private leaveSilt(rain: number, greatFlood: boolean): void {
+    const { living, soil, forest, grass, valley, torrent, loam } = this;
+    const yearly = rain > FLOODING_RAIN ? 0.0016 : 0;
+    for (const i of living) {
+      loam[i] *= 0.85;
+      if (valley[i] === 0) continue;
+      soil[i] += yearly * valley[i] * (1 - soil[i]);
+      if (!greatFlood) continue;
+      forest[i] *= 1 - UPROOTED * torrent[i];
+      // La hierba queda enterrada y vuelve al año siguiente.
+      grass[i] *= 1 - 0.7 * valley[i];
+      soil[i] += 0.3 * valley[i] * (1 - soil[i]);
+      loam[i] = Math.max(loam[i], valley[i]);
     }
   }
 
@@ -451,7 +500,7 @@ export class Ecosystem {
   }
 
   private grow(): void {
-    const { living, size: m, soil, forest, grass, moisture, warmth, rich, seeds, sown, ash } = this;
+    const { living, size: m, soil, forest, grass, moisture, warmth, rich, seeds, sown, ash, loam } = this;
     for (const i of living) {
       seeds[i] = (forest[i] * 2 + forest[i - 1] + forest[i + 1] + forest[i - m] + forest[i + m]) / 6;
     }
@@ -460,9 +509,9 @@ export class Ecosystem {
       const room = ramp(0.45, 0.95, moisture[i]) * ramp(0.12, 0.45, depth) * warmth[i];
       const f = forest[i];
       // Crece si caben más árboles y hay semillas; un año seco mata solo una parte.
-      forest[i] = f < room ? f + (room - f) * (0.03 * seeds[i] + 0.07 * sown[i] + 0.001) * (1 + 0.5 * ash[i]) : f + (room - f) * 0.08;
+      forest[i] = f < room ? f + (room - f) * (0.03 * seeds[i] + 0.07 * sown[i] + 0.001) * (1 + 0.5 * Math.max(ash[i], loam[i])) : f + (room - f) * 0.08;
       const pasture = ramp(0.02, 0.3, moisture[i]) * ramp(0.02, 0.2, depth) * (1 - 0.9 * forest[i]) * (0.35 + 0.65 * warmth[i]);
-      grass[i] += (pasture - grass[i]) * (0.5 + 0.3 * ash[i]);
+      grass[i] += (pasture - grass[i]) * (0.5 + 0.3 * Math.max(ash[i], loam[i]));
       ash[i] *= 0.62;
       soil[i] += 0.0016 * (1 + 2 * forest[i] + rich[i]) * (1 - depth);
     }

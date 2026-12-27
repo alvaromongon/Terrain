@@ -45,7 +45,7 @@ class Fading {
 export class LifeMap {
   /** R bosque que queda, G cubierta vegetal que queda, B suelo que queda (1 = como al principio) y A quemado reciente. */
   readonly land: RawTexture;
-  /** R agua que queda en la seca, G barro en el río o en el mar, B coral muerto y A ceniza en tierra. */
+  /** R agua que queda en la seca, G barro en el río o en el mar, B coral muerto en el mar y limo reciente en tierra, y A ceniza en tierra. */
   readonly water: RawTexture;
   /** Tamaño de los árboles, por celda de la malla base. */
   readonly trees: RawTexture;
@@ -95,7 +95,7 @@ export class LifeMap {
       if (from > 0) water[i * 4] = 255 * Math.min(1, streamLeft(before, now, from));
       if (from !== 0) water[i * 4 + 1] = 255 * (from > 0 ? muddiness(before, now, from) : murkiness(before, now, -1 - from));
       water[i * 4 + 3] = 255 * now.ash[i];
-      water[i * 4 + 2] = 255 * reef[i] * (1 - now.coral[i]);
+      water[i * 4 + 2] = 255 * Math.max(reef[i] * (1 - now.coral[i]), now.loam[i]);
     }
     const m = Math.sqrt(now.soil.length);
     const n = m * ECO_SCALE;

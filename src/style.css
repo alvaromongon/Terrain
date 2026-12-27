@@ -108,6 +108,13 @@ body[data-tool] { --mode: #9a6a12; }
 body[data-tool=burn] { --mode: #b8432f; }
 body[data-tool] #view { cursor: crosshair; }
 body[data-tool]::after { content: ''; position: fixed; inset: 0; border: 5px solid var(--mode); pointer-events: none; }
+#notice {
+  position: fixed; top: 24px; left: 50%; z-index: 1; transform: translateX(-50%); margin: 0; padding: 8px 14px;
+  border-radius: 8px; background: rgb(14 58 74 / .92); color: #fff; font-weight: 600; white-space: nowrap; pointer-events: none;
+}
+#notice[hidden] { display: none; }
+#provoke { width: 100%; margin-top: 8px; }
+#provoke[aria-pressed="true"] { background: #1f6f87; color: #fff; }
 #mode {
   position: fixed; left: 24px; bottom: calc(max(20px, env(safe-area-inset-bottom)) + 260px); z-index: 1;
   display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; white-space: nowrap;
@@ -201,6 +208,8 @@ body[data-tool]::after { content: ''; position: fixed; inset: 0; border: 5px sol
   #mode button { padding: 0 11px; }
   body[data-tool] #stats { display: none; }
   #info { left: var(--edge); right: var(--edge); bottom: calc(var(--bottom) + var(--bar) + 8px); max-width: 460px; }
+  /* Debajo del nombre de la isla. */
+  #notice { top: 88px; }
   #meter { left: var(--edge); bottom: calc(var(--bottom) + var(--bar) + 52px); }
   body[data-tool] #meter { bottom: calc(var(--bottom) + var(--bar) + 72px); }
 }

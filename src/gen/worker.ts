@@ -5,7 +5,7 @@ import { generateIsland, type Island } from './island';
 export type WorkerRequest =
   | { type: 'island'; seed: number; size: number }
   | { type: 'chunk'; cx: number; cy: number; level: number }
-  | { type: 'year' }
+  | { type: 'year'; greatFlood?: boolean }
   | { type: 'disturb'; kind: Disturbance; x: number; y: number; radius: number }
   | { type: 'undo' };
 
@@ -57,7 +57,7 @@ self.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
     return;
   }
   if (data.type === 'year') {
-    tell('year', ecosystem.step());
+    tell('year', ecosystem.step(true, data.greatFlood));
     return;
   }
   if (data.type === 'disturb') {

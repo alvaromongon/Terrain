@@ -1,4 +1,4 @@
-import type { Season } from './gen/seasons';
+import { FLOOD_RARE, FLOOD_YEARLY, type Season } from './gen/seasons';
 
 const DAY = 1 / 365;
 const HOUR = DAY / 24;
@@ -37,6 +37,7 @@ const DRY_START = 0.5;
 
 export interface Weather {
   dry: number;
+  /** 1 es la crecida de cada año; una excepcional sube más. */
   flood: number;
 }
 
@@ -44,7 +45,7 @@ export interface Weather {
 const drought = (rain: number) => 1 - ramp(0.55, 0.9, rain);
 
 /** Lo que se ve en un momento del año, según lo que ha llovido y la velocidad. */
-export function weatherAt(time: number, rain: number, pace: Pace): Weather {
+export function weatherAt(time: number, rain: number, pace: Pace, great = false): Weather {
   if (!visible(1 - DRY_START, pace)) return { dry: drought(rain), flood: 0 };
   const at = time - Math.floor(time);
   const thirst = drought(rain);
@@ -53,7 +54,8 @@ export function weatherAt(time: number, rain: number, pace: Pace): Weather {
   // El primer año empieza ya con todo verde.
   const dry = Math.max(time < 0.1 ? 0 : season, 0.6 * thirst);
   if (!visible(FLOOD.end - FLOOD.rise, pace)) return { dry, flood: 0 };
-  return { dry, flood: ramp(FLOOD.rise, FLOOD.full, at) * (1 - ramp(FLOOD.ebb, FLOOD.end, at)) * ramp(0.65, 0.95, rain) };
+  const height = great ? FLOOD_RARE / FLOOD_YEARLY : ramp(0.65, 0.95, rain);
+  return { dry, flood: ramp(FLOOD.rise, FLOOD.full, at) * (1 - ramp(FLOOD.ebb, FLOOD.end, at)) * height };
 }
 
 /** Altura de la marea, de 0 a 1; pleamar cuando pasa demasiado deprisa para verla. */
@@ -93,7 +95,17 @@ export class Clock {
 
   /** Ya toca enseñar lo que ha cambiado este año. */
   get reckoned(): boolean {
-    return !visible(1 - DRY_START, this.pace) || this.time - this.year >= RECKONING;
+    return this.past(RECKONING);
+  }
+
+  /** El río ya se ha salido: lo que arrastra una crecida excepcional cambia bajo el agua. */
+  get flooded(): boolean {
+    return this.past(FLOOD.full);
+  }
+
+  /** Si ya se ha llegado a esa parte del año; cuando las estaciones no se ven, siempre. */
+  private past(part: number): boolean {
+    return !visible(1 - DRY_START, this.pace) || this.time - this.year >= part;
   }
 
   /** Avanza `dt` segundos; `ready` dice si el año actual está calculado. Devuelve si empieza otro. */

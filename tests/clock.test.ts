@@ -30,6 +30,12 @@ describe('qué se ve a cada velocidad', () => {
     expect(weatherAt(3.2, 1, fast).dry).toBe(0);
   });
 
+  it('una crecida excepcional sube más que la anual, y tampoco se pinta deprisa', () => {
+    const peak = (pace: typeof hour) => Math.max(...moments.map((t) => weatherAt(t, 1.3, pace, true).flood));
+    expect(peak(week)).toBeGreaterThan(2);
+    expect(peak(month)).toBe(0);
+  });
+
   it('nada salta de golpe, tampoco al cambiar de año', () => {
     for (let t = 2.9; t < 4.1; t += 1 / 365) {
       const [a, b] = [weatherAt(t, 1, week), weatherAt(t + 1 / 365, 1, week)];
@@ -71,6 +77,9 @@ describe('reloj', () => {
     clock.pace = week;
     clock.time = 3.4;
     expect(clock.reckoned).toBe(false);
+    expect(clock.flooded).toBe(true);
+    clock.time = 3.1;
+    expect(clock.flooded).toBe(false);
     clock.time = 3.8;
     expect(clock.reckoned).toBe(true);
     clock.time = 3.1;

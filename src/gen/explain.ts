@@ -9,6 +9,9 @@ export const DRY_BED = 0.6;
 const ASH_FELT = 0.12;
 /** Cuánto mejora la tierra con toda la ceniza posible. */
 export const ASH_BOOST = 0.35;
+/** Limo a partir del cual se nota, y cuánto mejora la tierra recién dejado. */
+export const LOAM_FELT = 0.15;
+export const LOAM_BOOST = 0.3;
 /** Agua por debajo de la cual no hay río, sino un hilo. */
 const TRICKLE = 8;
 
@@ -73,6 +76,7 @@ export function explain(before: LifeState, now: LifeState, cell: number): string
 
   if (now.scorch[at] > 0.15) lines.push('Ha ardido hace poco');
   if (now.ash[at] > ASH_FELT) lines.push('La ceniza abona la tierra, pero solo unos años');
+  if (now.loam[at] > LOAM_FELT) lines.push('Una crecida excepcional arrancó árboles y dejó limo, que abona la tierra unos años');
   if (forestLeft < 0.85) {
     lines.push(`Queda el ${percent(forestLeft)} del bosque: ${
       soilLeft < 0.6 ? 'sin suelo donde enraizar, apenas vuelve'

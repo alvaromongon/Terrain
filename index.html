@@ -81,6 +81,7 @@
           <label><input type="radio" name="tide" value="0" /><span>Baja</span></label>
           <label><input type="radio" name="tide" value="1" /><span>Alta</span></label>
         </div>
+        <button type="button" id="provoke" aria-pressed="false">Pedir crecida excepcional</button>
         <label class="layer"><input type="checkbox" id="fps" /> Mostrar FPS</label>
       </details>
     </details>
@@ -120,6 +121,7 @@
     </div>
 
     <p id="help">Arrastra para moverte · rueda para acercarte al cursor · botón derecho o mayúsculas y arrastrar para girar e inclinar · doble clic para ir a un sitio</p>
+    <p id="notice" role="status" hidden></p>
     <p id="meter" hidden></p>
     <output id="info" hidden></output>
     <div id="status" role="status">Levantando la isla…</div>

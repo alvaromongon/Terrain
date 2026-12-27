@@ -70,6 +70,7 @@ Se calculan al generar la isla (`src/gen/seasons.ts`), así que el juego puede u
 - Las aves viven del bosque y llevan sus semillas hasta casi 1 km. Un claro pequeño se cierra en unas décadas; a uno muy grande apenas llegan, y tarda un siglo o más.
 - Los peces viven del coral y del agua clara. El barro los echa antes de matar el coral; cuando vuelven, se comen las algas y ayudan al coral a recuperarse.
 - Las hierbas y ramas secas se acumulan durante décadas; en un año muy seco, un rayo las prende. Lo quemado tarda décadas en poder arder otra vez.
+- La crecida de cada año deja limo en las vegas. Una excepcional arranca hasta la mitad de los árboles de la orilla, duplica durante un año el barro de la laguna y deja un limo que abona la tierra unos diez años. El bosque tarda unos treinta en volver.
 - Un fuego deja ceniza que abona la tierra unos años, y se lleva algo de suelo. De tarde en tarde y en llano casi sale gratis; cada pocos años, lo agota.
 - La sabana aguanta el fuego mejor que el bosque cerrado, de corteza fina.
 
@@ -81,6 +82,7 @@ Sin tocarla, la isla se mantiene estable durante siglos, con años secos y algú
 
 - La marea se ve a 1 hora por segundo; más deprisa, el mar se queda en pleamar.
 - La crecida anual, de mes y medio, hasta 1 semana por segundo. Un año muy seco no la trae.
+- La crecida excepcional, una cada 50 años de media, dura lo mismo pero sube más. Más deprisa no se pinta: sale un aviso y queda el limo. En «Pruebas» se puede pedir una para el año siguiente.
 - Lluvias y seca, hasta 1 mes por segundo. Más deprisa, la isla amarillea solo en los años muy secos.
 
 El ecosistema se calcula de año en año, al empezar cada uno; a cámara lenta, sus cambios se enseñan en plena seca, que es cuando hay fuegos. En «Pruebas» se puede forzar una estación o una marea.
