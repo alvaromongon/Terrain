@@ -8,7 +8,7 @@ import { fineAshAt, oldLavaAt, type Volcanism } from './gen/volcanoes';
 import { FLOOD_YEARLY, floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
 import { ECO_SCALE, type Disturbance, type LifeState } from './gen/ecosystem';
 import { ASH_BOOST, DRY_BED, explain, wildlife, streamLeft } from './gen/explain';
-import { Clock, dayAt, DEFAULT_PACE, PACES, seasonAt, tideAt, weatherAt } from './clock';
+import { Clock, dateAt, DEFAULT_PACE, PACES, seasonAt, tideAt, weatherAt } from './clock';
 import { islandName } from './names';
 import { IslandView } from './scene/view';
 
@@ -114,8 +114,8 @@ function tick(dt: number): void {
   const tide = forced('tide');
   view!.setWeather(weather.dry, weather.flood, tide ? Number(tide) : tideAt(time, pace));
   if (!origin) return;
-  const [day, now] = [dayAt(time, pace), playing || time > 0 ? seasonAt(time, rain, pace) : null];
-  const text = [`Año ${clock.year}${day ? `, día ${day}` : ''}`, ...(now ? [SEASON_TEXT[now]] : []), ...(event ? [event] : [])].join(' · ');
+  const now = playing || time > 0 ? seasonAt(time, rain, pace) : null;
+  const text = [dateAt(time, pace), ...(now && !(now === 'dry' && event.startsWith('muy seco')) ? [SEASON_TEXT[now]] : []), ...(event ? [event] : [])].join(' · ');
   if (news.textContent !== text) news.textContent = text;
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Clock, dayAt, PACES, seasonAt, tideAt, weatherAt } from '../src/clock';
+import { Clock, dateAt, PACES, seasonAt, tideAt, weatherAt } from '../src/clock';
 
 const [hour, day, week, month, year, fast] = PACES;
 const moments = Array.from({ length: 400 }, (_, k) => 3 + k / 400);
@@ -37,10 +37,13 @@ describe('qué se ve a cada velocidad', () => {
     }
   });
 
-  it('los días solo se cuentan si da tiempo a leerlos', () => {
-    expect(dayAt(4, day)).toBe(1);
-    expect(dayAt(4.999, day)).toBe(365);
-    expect(dayAt(4, week)).toBeNull();
+  it('la fecha cambia cada segundo a cualquier velocidad', () => {
+    for (const pace of PACES) {
+      const dates = Array.from({ length: 11 }, (_, k) => dateAt(4.2 + (k + 0.5) * pace.years, pace));
+      expect(new Set(dates).size).toBeGreaterThanOrEqual(10);
+    }
+    expect(PACES.map((pace) => dateAt(4, pace))).toEqual(['Año 4, día 1, 0 h', 'Año 4, día 1', 'Año 4, semana 1', 'Año 4, mes 1', 'Año 4', 'Año 4']);
+    expect(PACES.map((pace) => dateAt(4.99999, pace))).toEqual(['Año 4, día 365, 23 h', 'Año 4, día 365', 'Año 4, semana 52', 'Año 4, mes 12', 'Año 4', 'Año 4']);
   });
 });
 
