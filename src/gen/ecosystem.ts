@@ -102,6 +102,14 @@ export interface LifeState {
   birds: Float32Array<ArrayBuffer>;
   /** Semillas que traen, de 0 a 1. */
   sown: Float32Array<ArrayBuffer>;
+  /** Murciélagos de la fruta, de 0 a 1. */
+  bats: Float32Array<ArrayBuffer>;
+  /** Semillas que traen ellos, de 0 a 1. */
+  carried: Float32Array<ArrayBuffer>;
+  /** Aves marinas que anidan en la costa, de 0 a 1. */
+  seabirds: Float32Array<ArrayBuffer>;
+  /** Abono que dejan, en tierra y en el mar, de 0 a 1. */
+  guano: Float32Array<ArrayBuffer>;
   /** Peces del arrecife, de 0 a 1; fuera de él, 0. */
   fish: Float32Array<ArrayBuffer>;
 }
@@ -129,8 +137,17 @@ export const fireSurvival = (forest: number) => 0.75 - 0.6 * forest;
 
 /** Barro de más con el que se va el último pez: antes de que muera el coral. */
 const MUD_FISH = 0.02;
+/** Hasta dónde vuela un murciélago de la fruta en una noche, en celdas y por pasada: varios kilómetros. */
+const NIGHT_FLIGHT = 14;
+/** Hasta dónde llega el abono de una colonia de aves marinas, en celdas y por pasada. */
+const GUANO_REACH = 4;
 /** Hasta dónde lleva un ave las semillas, en celdas y por pasada: en dos, casi 1 km. */
 const FLIGHT = 3;
+
+/** De abono repartido a abono que se nota: en plena colonia, 1. */
+const GUANO = 8;
+/** Peces que da un arrecife sano: con abono de aves marinas, casi la mitad más que sin él. */
+const plenty = (guano: number) => 0.68 + 0.32 * guano;
 
 const MAX_UNDO = 12;
 const BARREN: ReadonlySet<number> = new Set([Biome.Ocean, Biome.Beach, Biome.Snow, Biome.Lava]);
@@ -147,6 +164,10 @@ const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v
  * - El bosque avanza desde donde ya lo hay; el pasto ocupa enseguida lo que queda libre.
  * - El barro que llega al mar enturbia la laguna y ahoga el coral, que tarda una o dos décadas en volver.
  * - Las aves viven del bosque y llevan sus semillas a los claros cercanos.
+ * - Los murciélagos de la fruta vuelan mucho más lejos y siembran los claros grandes. Tienen pocas
+ *   crías: tras un ciclón tardan décadas en volver a ser muchos.
+ * - Las aves marinas pescan mar adentro y anidan en las laderas de la costa. Su guano abona la
+ *   tierra y la laguna: donde lo hay, el coral crece antes y viven más peces.
  * - Los peces viven del coral y del agua clara; al comerse las algas, ayudan al coral a volver.
  * - La crecida de cada año deja limo en las vegas. Muy de vez en cuando, una excepcional cubre también
  *   lo que las rodea: arranca árboles, lleva barro a la laguna y deja un limo que abona unos años.
@@ -169,6 +190,12 @@ export class Ecosystem {
   readonly humus: Float32Array;
   readonly broken: Float32Array;
   readonly scar: Float32Array;
+  readonly bats: Float32Array;
+  readonly carried: Float32Array;
+  readonly seabirds: Float32Array;
+  readonly guano: Float32Array;
+  /** Lo buena que es la costa para anidar. */
+  private readonly ledge: Float32Array;
   readonly bleached: Float32Array;
   private nino = 0;
   readonly forest: Float32Array;
@@ -243,6 +270,11 @@ export class Ecosystem {
     this.broken = field();
     this.scar = field();
     this.bleached = field();
+    this.bats = field();
+    this.carried = field();
+    this.seabirds = field();
+    this.guano = field();
+    this.ledge = field();
     this.uphill = { x: field(), y: field() };
     this.roots = field();
     this.forest = field();
@@ -322,6 +354,14 @@ export class Ecosystem {
       this.birds[i] = this.forest[i];
     }
     this.living = Int32Array.from(living);
+    // Anidan cerca del mar, sobre todo donde la ladera cae empinada: desde ahí despegan mejor.
+    const sea = height.map((h) => Number(h <= 0));
+    blur(sea, m, 3);
+    for (const i of living) {
+      this.ledge[i] = ramp(0.05, 0.3, sea[i]) * (0.1 + 0.9 * ramp(0.04, 0.16, this.slope[i]));
+      this.seabirds[i] = this.ledge[i];
+      this.bats[i] = this.forest[i];
+    }
   }
 
   /** Prepara el ecosistema y devuelve cómo asentarlo, que lleva más tiempo y puede esperar. */
@@ -342,7 +382,7 @@ export class Ecosystem {
       ecosystem.reefs = ecosystem.reefs.filter((i) => normal.mud[i] < MUD_USUAL);
       ecosystem.coral.fill(1);
       ecosystem.fish.fill(0);
-      for (const i of ecosystem.reefs) ecosystem.fish[i] = 1;
+      for (const i of ecosystem.reefs) ecosystem.fish[i] = plenty(ecosystem.guano[i]);
       ecosystem.stream.set(normal.stream);
       ecosystem.silt.set(normal.silt);
       ecosystem.mud.set(normal.mud);
@@ -376,6 +416,8 @@ export class Ecosystem {
     this.leaveSilt(rain, greatFlood);
     const burnt = this.wildfires(rain);
     this.flyBirds();
+    this.flyBats();
+    this.nestSeabirds(nino);
     this.grow();
     const { living, forest, grass, soil, washed, coral, reefs } = this;
     let [f, g, s, lost, alive] = [0, 0, 0, 0, 0];
@@ -392,11 +434,11 @@ export class Ecosystem {
 
   /** Copia del estado, para enseñarlo o compararlo. */
   state(): LifeState {
-    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish, loam, humus, broken, scar, bleached } = this;
+    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish, loam, humus, broken, scar, bleached, bats, carried, seabirds, guano } = this;
     return {
       forest: forest.slice(), grass: grass.slice(), soil: soil.slice(), scorch: scorch.slice(), ash: ash.slice(),
       stream: stream.slice(), silt: silt.slice(), mud: mud.slice(), coral: coral.slice(),
-      birds: birds.slice(), sown: sown.slice(), fish: fish.slice(), loam: loam.slice(), humus: humus.slice(), broken: broken.slice(), scar: scar.slice(), bleached: bleached.slice(),
+      birds: birds.slice(), sown: sown.slice(), fish: fish.slice(), loam: loam.slice(), humus: humus.slice(), broken: broken.slice(), scar: scar.slice(), bleached: bleached.slice(), bats: bats.slice(), carried: carried.slice(), seabirds: seabirds.slice(), guano: guano.slice(),
     } as LifeState;
   }
 
@@ -413,7 +455,8 @@ export class Ecosystem {
       if (kind === 'fell') forest[i] *= 0.03;
       else this.burn(i);
       // Las aves se van en cuanto cae el árbol.
-      if (before > 0) this.birds[i] *= forest[i] / before;
+      if (before > 0) for (const animals of [this.birds, this.bats]) animals[i] *= forest[i] / before;
+      if (kind === 'burn') this.seabirds[i] *= 0.3;
     }
   }
 
@@ -430,7 +473,7 @@ export class Ecosystem {
 
   /** Lo que cambia al talar o quemar. */
   private fragile(): Float32Array[] {
-    return [this.forest, this.grass, this.humus, this.ash, this.fuel, this.scorch, this.birds];
+    return [this.forest, this.grass, this.humus, this.ash, this.fuel, this.scorch, this.birds, this.bats, this.seabirds];
   }
 
   /** Arde una celda. Deja ceniza que abona, pero se lleva mantillo; el suelo lo arrastra después la lluvia. */
@@ -594,7 +637,7 @@ export class Ecosystem {
 
   /** El barro sale por las desembocaduras, se reparte por la costa y ahoga el coral. */
   private muddySea(): void {
-    const { size: m, shallows, reefs, mud, coral, fish, normal, silt, swell, seeds, mouths } = this;
+    const { size: m, shallows, reefs, mud, coral, fish, normal, silt, swell, seeds, mouths, guano } = this;
     // Mar abierto adentro el oleaje lo limpia; en la laguna se queda.
     for (const i of shallows) mud[i] *= 0.8 - 0.6 * swell[i];
     mouths.forEach((sea, k) => (mud[sea] += silt[this.lastCells[k]]));
@@ -606,9 +649,9 @@ export class Ecosystem {
       const excess = mud[i] - 2.5 * normal.mud[i];
       const healthy = 1 - ramp(0, MUD_LETHAL, excess);
       // Los peces se comen las algas que, si no, ocupan el sitio del coral.
-      coral[i] += (healthy - coral[i]) * (healthy < coral[i] ? 0.3 : CORAL_GAIN.alone + CORAL_GAIN.fish * fish[i]);
+      coral[i] += (healthy - coral[i]) * (healthy < coral[i] ? 0.3 : (CORAL_GAIN.alone + CORAL_GAIN.fish * fish[i]) * (1 + 0.3 * guano[i]));
       // El coral muerto aún da algún refugio; el agua turbia los echa a todos.
-      const shelter = (0.4 + 0.6 * coral[i]) * (1 - ramp(0, MUD_FISH, excess));
+      const shelter = plenty(guano[i]) * (0.4 + 0.6 * coral[i]) * (1 - ramp(0, MUD_FISH, excess));
       fish[i] += (shelter - fish[i]) * (shelter < fish[i] ? 0.6 : 0.2);
     }
   }
@@ -662,8 +705,38 @@ export class Ecosystem {
     blur(sown, m, FLIGHT);
   }
 
+  private flyBats(): void {
+    const { living, size: m, forest, bats, broken, carried } = this;
+    for (const i of living) {
+      // Tras un ciclón no hay fruta ni sombra donde colgarse, y muchos mueren.
+      const home = ramp(0.2, 0.8, forest[i]) * (1 - Math.min(0.95, 2.6 * broken[i]));
+      bats[i] += (home - bats[i]) * (home < bats[i] ? 0.7 : 0.07);
+    }
+    carried.fill(0);
+    for (const i of living) carried[i] = bats[i] * forest[i];
+    blur(carried, m, NIGHT_FLIGHT);
+    blur(carried, m, NIGHT_FLIGHT);
+  }
+
+  private nestSeabirds(nino: number): void {
+    const { living, size: m, forest, grass, scorch, scar, broken, ledge, seabirds, guano, seeds } = this;
+    for (const i of living) seeds[i] = (seabirds[i - 1] + seabirds[i + 1] + seabirds[i - m] + seabirds[i + m]) / 4;
+    // Con El Niño fuerte el pescado se va hondo y muchas parejas dejan el nido.
+    const catching = 1 - 0.95 * ramp(0.7, 1, nino);
+    for (const i of living) {
+      const cover = Math.min(1, 0.3 + forest[i] + grass[i]);
+      const home = ledge[i] * cover * catching * (1 - 0.5 * broken[i]) * (1 - Math.min(1, scorch[i] + scar[i]));
+      // Vuelven a donde ya hay otras: una colonia vacía tarda en llenarse.
+      seabirds[i] += (home - seabirds[i]) * (home < seabirds[i] ? 0.8 : 0.08 + 0.2 * seeds[i]);
+    }
+    guano.set(seabirds);
+    blur(guano, m, GUANO_REACH);
+    blur(guano, m, GUANO_REACH);
+    for (let i = 0; i < guano.length; i++) guano[i] = Math.min(1, GUANO * guano[i]);
+  }
+
   private grow(): void {
-    const { living, size: m, soil, humus, forest, grass, moisture, warmth, rich, seeds, sown, ash, loam } = this;
+    const { living, size: m, soil, humus, forest, grass, moisture, warmth, rich, seeds, sown, carried, ash, loam, guano } = this;
     for (const i of living) {
       seeds[i] = (forest[i] * 2 + forest[i - 1] + forest[i + 1] + forest[i - m] + forest[i + m]) / 6;
     }
@@ -672,9 +745,9 @@ export class Ecosystem {
       const room = ramp(0.45, 0.95, moisture[i]) * ramp(0.12, 0.45, depth) * warmth[i];
       const f = forest[i];
       // Crece si caben más árboles y hay semillas; un año seco mata solo una parte.
-      forest[i] = f < room ? f + (room - f) * (0.03 * seeds[i] + 0.07 * sown[i] + 0.001) * (0.4 + 0.6 * humus[i]) * (1 + 0.5 * Math.max(ash[i], loam[i])) : f + (room - f) * 0.08;
+      forest[i] = f < room ? f + (room - f) * (0.03 * seeds[i] + 0.055 * sown[i] + 0.012 * carried[i] + 0.001) * (0.4 + 0.6 * humus[i]) * (1 + 0.5 * Math.max(ash[i], loam[i], guano[i])) : f + (room - f) * 0.08;
       const pasture = ramp(0.02, 0.3, moisture[i]) * ramp(0.02, 0.2, depth) * (1 - 0.9 * forest[i]) * (0.35 + 0.65 * warmth[i]);
-      grass[i] += (pasture - grass[i]) * (0.5 + 0.3 * Math.max(ash[i], loam[i]));
+      grass[i] += (pasture - grass[i]) * (0.5 + 0.3 * Math.max(ash[i], loam[i], guano[i]));
       ash[i] *= 0.62;
       const litter = Math.min(1, forest[i] + 0.9 * grass[i]);
       humus[i] += (litter - humus[i]) * HUMUS_GAIN;

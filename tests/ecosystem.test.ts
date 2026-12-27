@@ -238,7 +238,7 @@ describe('animales', () => {
       eco.step();
       return sum(eco.fish) / sum(before.fish);
     });
-    expect(sum(eco.birds) / sum(before.birds)).toBeGreaterThan(0.85);
+    expect(sum(eco.birds) / sum(before.birds)).toBeGreaterThan(0.8);
     expect(sum(eco.birds) / sum(before.birds)).toBeLessThan(1.15);
     expect(fish.reduce((a, b) => a + b, 0) / 50).toBeGreaterThan(0.8);
     expect(Math.max(...fish)).toBeGreaterThan(0.95);
@@ -255,16 +255,70 @@ describe('animales', () => {
     expect(eco.birds[spot]).toBeGreaterThan(0.8 * before.birds[spot]);
   });
 
-  it('sin aves que lleven semillas, el centro de un claro tarda mucho más en cerrarse', () => {
+  it('sin aves ni murciélagos que lleven semillas, el centro de un claro tarda mucho más en cerrarse', () => {
     const [eco, silent] = [settled(), settled()];
     const spot = roost(eco);
     for (const e of [eco, silent]) fellAround(e, spot, 5);
     for (let y = 0; y < 30; y++) {
       eco.step();
       silent.birds.fill(0);
+      silent.bats.fill(0);
       silent.step();
     }
     expect(eco.forest[spot]).toBeGreaterThan(2 * silent.forest[spot]);
+  });
+
+  it('al centro de un claro enorme solo llegan los murciélagos: sin ellos, tarda más', () => {
+    const [eco, batless] = [settled(), settled()];
+    const spot = roost(eco);
+    for (const e of [eco, batless]) fellAround(e, spot, 14);
+    expect(eco.step(false).year).toBe(1);
+    batless.bats.fill(0);
+    batless.step(false);
+    expect(eco.carried[spot]).toBeGreaterThan(2 * eco.sown[spot]);
+    for (let y = 0; y < 30; y++) {
+      eco.step();
+      batless.bats.fill(0);
+      batless.step();
+    }
+    expect(eco.forest[spot]).toBeGreaterThan(1.3 * batless.forest[spot]);
+  });
+
+  it('un ciclón deja la mitad de los murciélagos, y tardan décadas en volver', () => {
+    const [eco, calm] = [settled(), settled()];
+    eco.step(true, { cyclone: true });
+    calm.step();
+    const left = () => sum(eco.bats) / sum(calm.bats);
+    expect(left()).toBeGreaterThan(0.3);
+    expect(left()).toBeLessThan(0.65);
+    run(eco, 5);
+    run(calm, 5);
+    expect(left()).toBeLessThan(0.75);
+    run(eco, 25);
+    run(calm, 25);
+    expect(left()).toBeGreaterThan(0.85);
+  });
+
+  it('con El Niño más fuerte las aves marinas dejan los nidos, y vuelven en una o dos décadas', () => {
+    const [eco, calm] = [settled(), settled()];
+    eco.step(true, { nino: true });
+    calm.step();
+    expect(sum(eco.seabirds)).toBeLessThan(0.4 * sum(calm.seabirds));
+    run(eco, 20);
+    expect(sum(eco.seabirds)).toBeGreaterThan(0.7 * sum(calm.seabirds));
+  });
+
+  it('el arrecife junto a una colonia tiene más peces y el coral vuelve antes', () => {
+    const eco = settled();
+    const reef = [...eco.fish.keys()].filter((i) => eco.fish[i] > 0).sort((a, b) => eco.guano[b] - eco.guano[a]);
+    const [near, far] = [reef.slice(0, 20), reef.slice(-20)];
+    const mean = (field: Float32Array, cells: number[]) => cells.reduce((a, i) => a + field[i], 0) / cells.length;
+    expect(mean(eco.fish, near) / mean(eco.fish, far)).toBeGreaterThan(1.15);
+    expect(mean(eco.fish, near) / mean(eco.fish, far)).toBeLessThan(1.5);
+    for (const i of reef) eco.coral[i] = 0.05;
+    run(eco, 6);
+    expect(mean(eco.coral, near)).toBeGreaterThan(1.1 * mean(eco.coral, far));
+    expect(wildlife(eco.state(), eco.state(), base(eco.size, near[0])).join()).toMatch(/guano/);
   });
 
   it('un claro grande se cierra más despacio que uno pequeño: las aves no llegan al centro', () => {

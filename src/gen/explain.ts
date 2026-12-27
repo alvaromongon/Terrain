@@ -36,6 +36,9 @@ const BLEACHED_FELT = 0.08;
 
 /** Semillas que traen las aves, a partir de las que un claro se cierra a buen paso. */
 const SOWN_FELT = 0.12;
+/** Lo mismo para los murciélagos, y abono de aves marinas que se nota. */
+const CARRIED_FELT = 0.15;
+const GUANO_FELT = 0.3;
 
 const crowd = (v: number, what: string) => (v > 0.65 ? `Muchas ${what}` : v > 0.3 ? `Algunas ${what}` : v > 0.05 ? `Pocas ${what}` : `Sin ${what}`);
 
@@ -51,6 +54,16 @@ export function wildlife(before: LifeState, now: LifeState, cell: number): strin
           : now.forest[at] < 0.9 * before.forest[at] ? 'van volviendo con los árboles' : 'el bosque está sano y van volviendo'
         : birds > 0.65 ? 'el bosque les da fruta, y ellas llevan sus semillas' : 'hay pocos árboles con fruta'}`);
   }
+  const [bats, batsThen] = [now.bats[at], before.bats[at]];
+  if (batsThen > 0.3) {
+    lines.push(`${crowd(bats, 'murciélagos de la fruta').replace('uchas', 'uchos').replace('lgunas', 'lgunos').replace('ocas', 'ocos')}: ${
+      bats > 0.7 * batsThen ? 'llevan semillas a los claros lejanos' : 'tienen pocas crías y tardan décadas en volver a ser muchos'}`);
+  }
+  const [nests, nestsThen] = [now.seabirds[at], before.seabirds[at]];
+  if (Math.max(nests, nestsThen) > 0.15) {
+    lines.push(`${crowd(nests, 'aves marinas')}: ${
+      nests > 0.7 * nestsThen ? 'pescan mar adentro y su guano abona la tierra y la laguna' : 'han dejado los nidos y vuelven despacio'}`);
+  }
   const [fish, fishThen] = [now.fish[at], before.fish[at]];
   if (Math.max(fish, fishThen) > 0.05) {
     lines.push(`${crowd(fish, 'peces').replace('uchas', 'uchos').replace('lgunas', 'lgunos').replace('ocas', 'ocos')}: ${
@@ -58,6 +71,7 @@ export function wildlife(before: LifeState, now: LifeState, cell: number): strin
       : murkiness(before, now, at) > 0.15 ? 'el agua turbia los echa'
       : now.coral[at] < 0.85 ? 'con menos coral tienen menos comida y refugio' : 'el agua ya está clara y van volviendo'}`);
   }
+  if (fishThen > 0.05 && now.guano[at] > GUANO_FELT) lines.push('El guano de las aves marinas abona el agua: hay más peces y el coral crece antes');
   return lines;
 }
 
@@ -94,7 +108,8 @@ export function explain(before: LifeState, now: LifeState, cell: number): string
     lines.push(`Queda el ${percent(forestLeft)} del bosque: ${
       soilLeft < 0.6 ? 'sin suelo donde enraizar, apenas vuelve'
       : now.sown[at] > SOWN_FELT ? 'las aves traen semillas del bosque cercano'
-      : 'el bosque queda lejos y casi no llegan aves con semillas'}`);
+      : now.carried[at] > CARRIED_FELT ? 'queda lejos para las aves; solo los murciélagos traen semillas'
+      : 'el bosque queda lejos y casi no llegan semillas'}`);
   }
   if (soilLeft < 0.97) lines.push(`Ha perdido el ${percent(1 - soilLeft)} del suelo: la lluvia lo arrastró y la roca tarda milenios en reponerlo`);
   if (now.humus[at] < 0.8 * before.humus[at]) lines.push('Tierra empobrecida: le falta mantillo, que las plantas reponen en unas décadas');

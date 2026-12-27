@@ -17,6 +17,8 @@ type Corner = readonly [x: number, y: number, z: number, color: Rgb, move: numbe
 
 interface Kind {
   name: string;
+  /** Lo mínimo que tiene que haber en un sitio para que viva allí un grupo; si falta, 0,4. */
+  least?: number;
   /** Animales del grupo más pequeño y del más grande, máximo de grupos y separación mínima entre ellos, en unidades de escena. */
   fewest: number;
   members: number;
@@ -50,6 +52,16 @@ const BIRDS: Kind = {
   // Paloma imperial, gris con alas oscuras, y paloma de fruta, verdosa.
   bodies: [bird([0.93, 0.92, 0.9], [0.62, 0.66, 0.68], [0.2, 0.25, 0.28]), bird([0.93, 0.95, 0.84], [0.72, 0.8, 0.66], [0.3, 0.4, 0.3])],
   triangles: [0, 1, 5, 0, 5, 2, 5, 1, 3, 5, 3, 4, 5, 4, 2, 6, 8, 7, 8, 9, 7, 8, 10, 9, 11, 12, 13, 13, 12, 14, 13, 14, 15],
+};
+const SEABIRDS: Kind = {
+  ...BIRDS, name: 'seabirds', least: 0.25, fewest: 4, members: 9, groups: 9, spacing: 16, roam: [3, 6], speed: 1.9, spread: 2.4, size: 0.85,
+  // Charrán, blanco, y piquero, blanco con las puntas negras.
+  bodies: [bird([1, 1, 1], [0.95, 0.97, 1], [0.85, 0.9, 0.95]), bird([1, 0.98, 0.92], [0.96, 0.96, 0.95], [0.1, 0.1, 0.12])],
+};
+const BATS: Kind = {
+  ...BIRDS, name: 'bats', fewest: 2, members: 5, groups: 6, spacing: 25, roam: [4, 7], speed: 1, spread: 2.2, size: 1.35,
+  // Pardos, con el cuello dorado y las alas casi negras.
+  bodies: [bird([0.36, 0.29, 0.2], [0.17, 0.14, 0.12], [0.09, 0.08, 0.08])],
 };
 const FISH: Kind = {
   name: 'fish', fewest: 8, members: 16, groups: 44, spacing: 5, roam: [0.7, 1.7], speed: 0.4, spread: 0.95, size: 1.5, leave: -0.3,
@@ -118,6 +130,7 @@ interface Group {
 /** Los grupos de una especie. Cambia cuántos animales hay, nunca su tamaño. */
 class Herd {
   readonly mesh: Mesh;
+  private first?: Float32Array;
   private readonly spots: Float32Array;
   private readonly here: Float32Array;
   private readonly goal: Float32Array;
@@ -181,9 +194,11 @@ class Herd {
 
   /** Cuántos hay en cada grupo según lo que da su sitio, de 0 a 1. */
   settle(field: Float32Array): void {
-    const { members } = this.kind;
+    const { members, least } = this.kind;
+    this.first ??= field;
     this.groups.forEach(({ home, full }, g) => {
-      const count = Math.round(field[home] * full);
+      // Una colonia pequeña también es una colonia: cuenta lo que queda de ella.
+      const count = Math.round((field[home] / (least ? this.first![home] : 1)) * full);
       for (let k = 0; k < members; k++) this.goal[g * members + k] = k < count ? 1 : 0;
     });
   }
@@ -214,7 +229,7 @@ class Herd {
 
 /** Bandadas sobre el bosque y bancos de peces en el arrecife, allí donde el ecosistema dice que los hay. */
 export class Wildlife {
-  private herds: { birds: Herd; fish: Herd } | null = null;
+  private herds: { birds: Herd; bats: Herd; seabirds: Herd; fish: Herd } | null = null;
 
   constructor(
     private readonly island: Island,
@@ -228,33 +243,31 @@ export class Wildlife {
       const rng = createRng(this.island.seed + 977);
       const make = (kind: Kind, field: Float32Array, fits: (x: number, z: number, roam: number) => boolean) =>
         new Herd(kind, settleGroups(kind, field, this.island.size, rng, fits), rng, this.levels, this.scene);
-      this.herds = { birds: make(BIRDS, state.birds, () => true), fish: make(FISH, state.fish, (x, z, roam) => this.deep(x, z, roam)) };
+      this.herds = { birds: make(BIRDS, state.birds, () => true), bats: make(BATS, state.bats, () => true), seabirds: make(SEABIRDS, state.seabirds, () => true), fish: make(FISH, state.fish, (x, z, roam) => this.deep(x, z, roam)) };
     }
-    this.herds.birds.settle(state.birds);
-    this.herds.fish.settle(state.fish);
+    for (const name of ['birds', 'bats', 'seabirds', 'fish'] as const) this.herds[name].settle(state[name]);
   }
 
   update(dt: number, tide: number): void {
     if (!this.herds) return;
-    const { birds, fish } = this.herds;
     const visible = this.levels().island < 1;
-    birds.mesh.setEnabled(visible);
-    fish.mesh.setEnabled(visible);
+    for (const herd of Object.values(this.herds)) herd.mesh.setEnabled(visible);
     if (!visible) return;
     const time = performance.now() / 1000;
     const { island } = this;
-    birds.update(dt, time, (x, z, { x: cx, z: cz }) => {
+    const { birds, bats, seabirds, fish } = this.herds;
+    const overhead = (x: number, z: number, { x: cx, z: cz }: Group) => {
       // Mira alrededor para no meterse en la ladera al girar.
       let top = Math.max(surfaceAt(island, x, z), surfaceAt(island, (x + cx) / 2, (z + cz) / 2));
       for (const [dx, dz] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]]) top = Math.max(top, surfaceAt(island, x + dx, z + dz));
       return top + CLEARANCE;
-    });
+    };
+    for (const herd of [birds, bats, seabirds]) herd.update(dt, time, overhead);
     fish.update(dt, time, () => seaLevel(tide) - 0.1);
   }
 
   dispose(): void {
-    this.herds?.birds.mesh.dispose(false, true);
-    this.herds?.fish.mesh.dispose(false, true);
+    for (const herd of Object.values(this.herds ?? {})) herd.mesh.dispose(false, true);
   }
 
   /** Hay agua de sobra en todo el recorrido, también con marea baja. */
@@ -272,12 +285,12 @@ export class Wildlife {
 
 /** Reparte los grupos por los mejores sitios, separados entre sí. */
 export function settleGroups(
-  kind: Pick<Kind, 'fewest' | 'members' | 'groups' | 'spacing' | 'roam'>, field: Float32Array, size: number, rng: () => number,
+  kind: Pick<Kind, 'least' | 'fewest' | 'members' | 'groups' | 'spacing' | 'roam'>, field: Float32Array, size: number, rng: () => number,
   fits: (x: number, z: number, roam: number) => boolean,
 ): Group[] {
   const m = size / ECO_SCALE;
   const homes: number[] = [];
-  field.forEach((v, i) => v > 0.4 && homes.push(i));
+  field.forEach((v, i) => v > (kind.least ?? 0.4) && homes.push(i));
   const groups: Group[] = [];
   for (let tries = 0; tries < 4000 && groups.length < kind.groups && homes.length > 0; tries++) {
     const home = homes[Math.floor(rng() * homes.length)];
