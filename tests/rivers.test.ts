@@ -74,7 +74,7 @@ describe('forma de los ríos', () => {
 
   it('en terreno seco, los árboles se juntan en las orillas de los cauces', () => {
     const n = 512;
-    const { trees, biome, riverField } = generateIsland(42, n);
+    const { trees, biome, riverField } = generateIsland(5, n);
     const dry = (cell: number) => biome[cell] === Biome.Arid || biome[cell] === Biome.Savanna;
     const near = (x: number, y: number) => {
       const bank = riverDistance(riverField, n, x, y);

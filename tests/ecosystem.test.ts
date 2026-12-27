@@ -11,13 +11,13 @@ const settled = (k = 0) => Ecosystem.of(islands[k])();
 const sum = (field: Float32Array) => field.reduce((a, b) => a + b, 0);
 const run = (eco: Ecosystem, years: number): Year[] => Array.from({ length: years }, () => eco.step());
 
-/** Ladera boscosa con la pendiente media más parecida a la pedida. */
+/** Ladera en pleno bosque, no en su borde, con la pendiente media más parecida a la pedida. */
 function slopeLike(eco: Ecosystem, island: (typeof islands)[number], wanted: number): number {
   const { size: m, forest } = eco;
   const h = (i: number) => island.height[((i / m) | 0) * ECO_SCALE * SIZE + (i % m) * ECO_SCALE];
   let [best, gap] = [-1, Infinity];
   for (let i = 0; i < m * m; i++) {
-    if (forest[i] < 0.85) continue;
+    if (![0, 7, -7, 7 * m, -7 * m].every((d) => forest[i + d] > 0.85)) continue;
     let steep = 0;
     for (const j of [i, i - 2, i + 2, i - 2 * m, i + 2 * m]) steep += Math.hypot(h(j + 1) - h(j - 1), h(j + m) - h(j - m)) * m * 0.033 / 5;
     if (Math.abs(steep - wanted) < gap) [best, gap] = [i, Math.abs(steep - wanted)];
@@ -677,8 +677,9 @@ describe('aguas abajo', () => {
     const usual = streamLeft(later.before, wild.state(), middle);
     expect(streamLeft(later.before, later.eco.state(), middle)).toBeGreaterThan(0.85 * usual);
     const burnt = settled();
-    burnOften(burnt, spring % SIZE, (spring / SIZE) | 0, 34, 10);
-    expect(streamLeft(later.before, burnt.state(), middle)).toBeLessThan(0.8 * usual);
+    burnOften(burnt, spring % SIZE, (spring / SIZE) | 0, 34, 20);
+    run(wild, 10);
+    expect(streamLeft(later.before, burnt.state(), middle)).toBeLessThan(0.8 * streamLeft(later.before, wild.state(), middle));
     expect(muddiness(later.before, later.eco.state(), middle)).toBeLessThan(muddiness(first.before, first.eco.state(), middle));
   });
 

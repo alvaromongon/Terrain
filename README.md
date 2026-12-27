@@ -67,6 +67,7 @@ Se calculan al generar la isla (`src/gen/seasons.ts`), así que el juego puede u
 - El suelo guarda la humedad de la que viven las plantas. La roca da menos de dos décimas de milímetro al año: el suelo perdido no vuelve a escala humana.
 - Encima está el mantillo, que las plantas reponen en unos 25 años. Abona y hace de esponja: tras una tala los ríos siguen bajando casi igual, pero con quemas repetidas se pierde y el caudal de la estación seca cae a la mitad.
 - El barro se queda unos años en los cauces y en la laguna, enturbia el agua y ahoga el coral, que tarda una o dos décadas en volver.
+- La lluvia decide qué crece: hierba por debajo de unos 800 mm al año, bosque seco hasta 2.000 y selva desde ahí, como en Hawái antes de la gente. Unas islas reciben más lluvia del mar y casi no tienen sabana; otras tienen una vertiente seca.
 - El bosque avanza desde donde ya lo hay; el pasto ocupa enseguida lo libre.
 - Las aves viven del bosque y llevan sus semillas hasta casi 1 km. Un claro pequeño se cierra en unas décadas; uno muy grande tarda más, porque a su centro solo llegan los murciélagos.
 - Los murciélagos de la fruta vuelan varios kilómetros cada noche. Tienen pocas crías: tras un ciclón fuerte queda la mitad y tardan décadas en volver a ser muchos.
