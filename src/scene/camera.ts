@@ -136,7 +136,12 @@ export class MapCamera {
 
   /** A qué altura se está mirando el mapa. */
   get levels(): Levels {
-    return levelsAt(reachOf(this.camera.radius, this.camera.getEngine().getAspectRatio(this.camera)));
+    return levelsAt(this.reach);
+  }
+
+  /** Lo lejos que se está de lo que se mira, contando la forma de la pantalla. */
+  get reach(): number {
+    return reachOf(this.camera.radius, this.camera.getEngine().getAspectRatio(this.camera));
   }
 
   /**

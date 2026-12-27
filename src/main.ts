@@ -8,7 +8,7 @@ import { fineAshAt, oldLavaAt, type Volcanism } from './gen/volcanoes';
 import { FLOOD_YEARLY, floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
 import { ECO_SCALE, type Disturbance, type LifeState } from './gen/ecosystem';
 import { ASH_BOOST, DRY_BED, explain, LOAM_BOOST, LOAM_FELT, wildlife, streamLeft } from './gen/explain';
-import { Clock, dateAt, DEFAULT_PACE, PACES, seasonAt, tideAt, weatherAt } from './clock';
+import { braked, Clock, dateAt, DEFAULT_PACE, PACES, seasonAt, tideAt, weatherAt } from './clock';
 import { islandName } from './names';
 import { IslandView } from './scene/view';
 
@@ -105,8 +105,31 @@ function reveal(): void {
   showLife(life);
 }
 
+const pace = $<HTMLInputElement>('pace');
+const brake = $<HTMLInputElement>('brake');
+/** Lo más deprisa que deja ir el freno, como posición en `PACES`. */
+let limit = PACES.length - 1;
+let shownPace = '';
+
+/** Pone la velocidad elegida o, con el freno, la que deja ver lo que se tiene cerca. */
+function setPace(): void {
+  const chosen = Number(pace.value);
+  let now = chosen;
+  if (brake.checked && view) ({ pace: now, limit } = braked(chosen, view.camera.reach, limit));
+  else limit = PACES.length - 1;
+  clock.pace = PACES[now];
+  const text = now < chosen ? 'Frenado: aléjate para ir más deprisa' : clock.pace.shows;
+  // Se llama en cada fotograma: el texto solo se toca cuando cambia.
+  if (shownPace === clock.pace.name + text) return;
+  shownPace = clock.pace.name + text;
+  $('speed').querySelector('output')!.textContent = `1 s = ${clock.pace.name}`;
+  $('speed').querySelector('small')!.textContent = text;
+  $('speed').classList.toggle('braked', now < chosen);
+}
+
 /** Un fotograma: corre el reloj y pone el tiempo que toca. */
 function tick(dt: number): void {
+  setPace();
   if (playing && clock.advance(dt, !waiting)) {
     // A cámara lenta puede cambiarse de velocidad con un año aún sin enseñar.
     reveal();
@@ -233,15 +256,9 @@ play.addEventListener('click', () => {
   setPlaying(!playing);
 });
 
-const pace = $<HTMLInputElement>('pace');
-const setPace = () => {
-  clock.pace = PACES[Number(pace.value)];
-  $('speed').querySelector('output')!.textContent = `1 s = ${clock.pace.name}`;
-  $('speed').querySelector('small')!.textContent = clock.pace.shows;
-};
 pace.max = String(PACES.length - 1);
 pace.value = String(DEFAULT_PACE);
-pace.addEventListener('input', setPace);
+pace.addEventListener('input', () => setPace());
 setPace();
 
 for (const button of tools) {

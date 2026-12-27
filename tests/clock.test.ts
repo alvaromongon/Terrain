@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Clock, dateAt, PACES, seasonAt, tideAt, weatherAt } from '../src/clock';
+import { braked, Clock, dateAt, PACES, seasonAt, tideAt, weatherAt } from '../src/clock';
 
 const [hour, day, week, month, year, fast] = PACES;
 const moments = Array.from({ length: 400 }, (_, k) => 3 + k / 400);
@@ -50,6 +50,34 @@ describe('qué se ve a cada velocidad', () => {
     }
     expect(PACES.map((pace) => dateAt(4, pace))).toEqual(['Año 4, día 1, 0 h', 'Año 4, día 1', 'Año 4, semana 1', 'Año 4, mes 1', 'Año 4', 'Año 4']);
     expect(PACES.map((pace) => dateAt(4.99999, pace))).toEqual(['Año 4, día 365, 23 h', 'Año 4, día 365', 'Año 4, semana 52', 'Año 4, mes 12', 'Año 4', 'Año 4']);
+  });
+});
+
+describe('frenar al acercarse', () => {
+  const top = PACES.length - 1;
+
+  it('cuanto más cerca, más despacio; con la isla entera a la vista, sin freno', () => {
+    const paces = [220, 100, 50, 20, 8].map((reach) => braked(top, reach, top).pace);
+    expect(paces).toEqual([top, 3, 2, 1, 0]);
+  });
+
+  it('nunca pasa de la velocidad elegida', () => {
+    for (let chosen = 0; chosen <= top; chosen++) {
+      for (let reach = 5; reach < 400; reach += 5) expect(braked(chosen, reach, top).pace).toBeLessThanOrEqual(chosen);
+    }
+  });
+
+  it('al alejarse vuelve a la elegida, y en el límite no va y viene', () => {
+    let limit = top;
+    const at = (reach: number) => {
+      const next = braked(4, reach, limit);
+      limit = next.limit;
+      return next.pace;
+    };
+    expect(at(220)).toBe(4);
+    expect([124, 126, 124, 126].map(at)).toEqual([3, 3, 3, 3]);
+    expect([31, 33, 31, 33].map(at)).toEqual([1, 1, 1, 1]);
+    expect(at(220)).toBe(4);
   });
 });
 
