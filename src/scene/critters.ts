@@ -11,7 +11,7 @@ import { Tree, TREE_STRIDE, type Island } from '../gen/island';
 import { createRng, hash2 } from '../gen/random';
 import { DetailedGround } from './chunks';
 import type { LifeMap } from './lifeMap';
-import { toWorldX, toWorldZ } from './space';
+import { toWorldX, toWorldZ, WORLD } from './space';
 
 type Rgb = readonly [number, number, number];
 
@@ -227,6 +227,36 @@ export function perchSites(island: Pick<Island, 'trees' | 'size'>, ground: (x: n
   return sites;
 }
 
+/** De dónde cuelgan los murciélagos en cada especie: puntos del árbol, bajo la copa, y parte de los árboles que ocupan. */
+const ROOST: Partial<Record<Tree, { share: number; spots: readonly (readonly [x: number, y: number, z: number])[] }>> = {
+  [Tree.Fig]: { share: 0.06, spots: Array.from({ length: 9 }, (_, k) => [1.06 * Math.cos(k * 0.7), 0.92 - 0.05 * (k % 3), 1.06 * Math.sin(k * 0.7)] as const) },
+  // En las dos ramas altas.
+  [Tree.Emergent]: { share: 0.025, spots: [[0.48, 1.46, 0.12], [0.66, 1.5, 0.22], [0.6, 1.48, -0.1], [0.36, 1.42, 0.3], [-0.36, 1.42, -0.3], [-0.54, 1.46, -0.36], [-0.3, 1.44, -0.52]] },
+};
+
+/** Dormideros: muchos murciélagos colgados de unos pocos árboles. */
+export function roostSites(island: Pick<Island, 'trees' | 'size'>, ground: (x: number, y: number) => number): Site[] {
+  const { trees, size: n } = island;
+  const cell = WORLD / (n - 1);
+  const sites: Site[] = [];
+  for (let t = 0; t < trees.length; t += TREE_STRIDE) {
+    const [x, y, kind, scale, tint] = trees.subarray(t, t + TREE_STRIDE);
+    const roost = ROOST[kind as Tree];
+    if (!roost || hash2(t, 227) > roost.share) continue;
+    // El mismo giro y las mismas medidas con las que `Vegetation` planta el árbol.
+    const [c, s, wide] = [Math.cos(tint * 40), Math.sin(tint * 40), scale * 0.62];
+    const base = ground(x, y) - 0.05;
+    for (const [px, py, pz] of roost.spots) {
+      sites.push({
+        x: x + ((c * px + s * pz) * wide) / cell, y: y - ((c * pz - s * px) * wide) / cell, height: base + py * wide * (0.85 + 0.3 * tint),
+        rank: hash2(t, 229 + sites.length), seed: sites.length, tree: (y | 0) * n + (x | 0),
+        home: (((y | 0) / ECO_SCALE) | 0) * (n / ECO_SCALE) + (((x | 0) / ECO_SCALE) | 0),
+      });
+    }
+  }
+  return sites;
+}
+
 /** Por dónde va un cangrejo, en celdas desde su madriguera: carreras cortas, de lado, y ratos quieto. */
 export function crabWalk(seed: number, time: number): { x: number; y: number; turn: number; moving: boolean } {
   const pace = 2.5 + 3 * hash2(seed, 5);
@@ -248,7 +278,7 @@ export function crabWalk(seed: number, time: number): { x: number; y: number; tu
   };
 }
 
-/** Cangrejos de tierra y palomas posadas: la vida que se ve al bajar a ras de suelo. */
+/** Cangrejos de tierra, palomas posadas y murciélagos colgados: la vida que se ve al bajar a ras de suelo. */
 export class Critters {
   private swarms: Swarm[] = [];
   private life: LifeState | null = null;
@@ -283,7 +313,8 @@ export class Critters {
     const burrows = crabSites(island, state.crabs);
     for (const site of burrows) site.height = ground.at(site.x, site.y);
     const perches = perchSites(island, (x, y) => ground.at(x, y)).filter((s) => state.birds[s.home] > 0.3);
-    const left = (field: 'crabs' | 'birds', { home, rank }: Site) => this.life![field][home] > rank * this.first![field][home];
+    const roosts = roostSites(island, (x, y) => ground.at(x, y)).filter((s) => state.bats[s.home] > 0.3);
+    const left = (field: 'crabs' | 'birds' | 'bats', { home, rank }: Site) => this.life![field][home] > rank * this.first![field][home];
     this.swarms = [
       new Swarm('crabs', burrows, { body: CRAB, pool: 40, range: 13, size: 0.075, tinted: true }, (s) => left('crabs', s), (site, time) => {
         const { x, y, turn, moving } = crabWalk(site.seed, time);
@@ -295,6 +326,10 @@ export class Critters {
         const beat = Math.floor(time / 4 + site.seed * 0.37);
         return { x: toWorldX(site.x, n), y: site.height, z: toWorldZ(site.y, n), turn: 6.28 * hash2(site.seed, beat - (hash2(site.seed + beat, 3) < 0.6 ? beat % 5 : 0)), moving: false };
       }, n, scene),
+      new Swarm('roosting', roosts, { body: ROOSTING_BAT, pool: 36, range: 20, size: 0.7, tinted: false }, (s) => left('bats', s) && map.standing(s.tree!), (site, time) =>
+        // Se mecen con la brisa.
+        ({ x: toWorldX(site.x, n), y: site.height, z: toWorldZ(site.y, n), turn: 6.28 * hash2(site.seed, 19) + 0.3 * Math.sin(time * 0.9 + site.seed), moving: false }),
+      n, scene),
     ];
   }
 }
@@ -363,3 +398,23 @@ const PIGEON: Body = (() => {
   return shape.face(wing, [-0.05, 0.12, -0.2], [0.05, 0.12, -0.2], [0, 0.07, -0.42]);
 })();
 
+/** Murciélago colgado de las patas, que están en el origen: envuelto en las alas y con la cabeza abajo. */
+const ROOSTING_BAT: Body = (() => {
+  const shape = new Shape();
+  const [wing, fold, gold, fur]: Rgb[] = [[0.3, 0.22, 0.2], [0.52, 0.39, 0.32], [1, 0.68, 0.28], [0.42, 0.31, 0.22]];
+  const [front, rear, neck, nose]: Point[] = [[0, -0.2, 0.1], [0, -0.18, -0.08], [0, -0.33, 0.04], [0, -0.44, 0.13]];
+  for (const side of [-1, 1]) {
+    const flank: Point = [side * 0.1, -0.19, 0];
+    const throat: Point = [side * 0.055, -0.34, 0.02];
+    // Patas.
+    shape.face(fur, [side * 0.012, 0, 0], [side * 0.03, 0, 0], [side * 0.025, -0.08, 0]);
+    // Alas plegadas por delante, con el borde a la vista.
+    shape.face(wing, [0, -0.05, 0], flank, front).face(wing, [0, -0.05, 0], flank, rear);
+    shape.face(fold, flank, front, throat).face(wing, flank, rear, throat).face(wing, front, throat, neck);
+    // Cuello dorado, cabeza y orejas.
+    shape.face(gold, throat, neck, [0, -0.39, 0.09]).face(gold, throat, [0, -0.33, -0.05], [0, -0.41, 0.02]).face(gold, throat, [0, -0.41, 0.02], [0, -0.39, 0.09]);
+    shape.face(fur, [side * 0.04, -0.38, 0.05], [0, -0.38, 0.1], nose).face(fur, [side * 0.04, -0.38, 0.05], [0, -0.43, 0.04], nose);
+    shape.face(fold, [side * 0.02, -0.42, 0.04], [side * 0.045, -0.39, 0.04], [side * 0.05, -0.47, 0.03]);
+  }
+  return shape;
+})();

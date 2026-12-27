@@ -33,6 +33,8 @@ interface Kind {
   /** Un cuerpo por color: cada grupo es de uno. */
   bodies: readonly (readonly Corner[])[];
   triangles: readonly number[];
+  /** Aleteo: ritmo, amplitud y cuánto planean, de 0 a 1. Los peces no tienen. */
+  wing?: { rate: number; lift: number; glide: number };
   /** Hacia dónde se marchan: arriba o al fondo. */
   leave: number;
 }
@@ -48,20 +50,59 @@ const fish = (back: Rgb, side: Rgb, tail: Rgb): Corner[] => [
 ];
 
 const BIRDS: Kind = {
-  name: 'birds', fewest: 3, members: 8, groups: 18, spacing: 15, roam: [2.6, 5], speed: 1.4, spread: 1.8, size: 0.95, leave: 5,
+  name: 'birds', fewest: 3, members: 8, groups: 18, spacing: 15, roam: [2.6, 5], speed: 1.4, spread: 1.8, size: 0.95, leave: 5, wing: { rate: 11, lift: 0.2, glide: 0.82 },
   // Paloma imperial, gris con alas oscuras, y paloma de fruta, verdosa.
   bodies: [bird([0.93, 0.92, 0.9], [0.62, 0.66, 0.68], [0.2, 0.25, 0.28]), bird([0.93, 0.95, 0.84], [0.72, 0.8, 0.66], [0.3, 0.4, 0.3])],
   triangles: [0, 1, 5, 0, 5, 2, 5, 1, 3, 5, 3, 4, 5, 4, 2, 6, 8, 7, 8, 9, 7, 8, 10, 9, 11, 12, 13, 13, 12, 14, 13, 14, 15],
 };
+/** Animal simétrico: el eje del cuerpo y el lado derecho, que se refleja. Los triángulos del lado se numeran tras el eje. */
+function winged(spine: readonly Corner[], half: readonly Corner[], triangles: readonly number[]): { body: Corner[]; triangles: number[] } {
+  const mirrored = half.map(([x, y, z, color, move]): Corner => [-x, y, z, color, move]);
+  return {
+    body: [...spine, ...half, ...mirrored],
+    triangles: [...triangles, ...triangles.map((i) => (i < spine.length ? i : i + half.length))],
+  };
+}
+
+/** Ave marina: alas largas y estrechas. `tail`: [largo de las puntas, largo del centro]; más largas las puntas, cola en horquilla. */
+const seabird = (body: Rgb, cap: Rgb, bill: Rgb, wing: Rgb, edge: Rgb, tip: Rgb, tail: readonly [number, number]) => winged(
+  [[0, 0, 0.3, bill, 0], [0, 0.03, 0.17, cap, 0], [0, 0.04, 0.02, body, 0], [0, 0.005, -tail[1], body, 0]],
+  [
+    [0.022, 0.005, 0.19, cap, 0], [0.042, 0, 0.05, body, 0], [0.024, 0, -0.14, body, 0], [0.05, 0, -tail[0], tip, 0],
+    [0.035, 0.015, 0.09, wing, 0], [0.035, 0.015, 0, edge, 0], [0.24, 0.02, 0.13, wing, 0.4], [0.23, 0.015, 0.045, edge, 0.4], [0.56, 0.01, -0.05, tip, 1],
+  ],
+  [0, 1, 4, 1, 2, 5, 1, 5, 4, 2, 3, 6, 2, 6, 5, 6, 3, 7, 8, 10, 9, 10, 11, 9, 10, 12, 11],
+);
+// Charrán: capirote negro y cola en horquilla. Piquero: más recio, con el borde de las alas negro y la cola en cuña.
+const TERN = seabird([1, 1, 1], [0.1, 0.1, 0.13], [0.95, 0.45, 0.15], [0.86, 0.9, 0.94], [0.95, 0.97, 1], [0.55, 0.6, 0.66], [0.36, 0.2]);
+const BOOBY = seabird([1, 0.98, 0.94], [1, 0.95, 0.8], [0.55, 0.7, 0.8], [0.98, 0.98, 0.97], [0.12, 0.11, 0.12], [0.08, 0.08, 0.09], [0.24, 0.33]);
 const SEABIRDS: Kind = {
   ...BIRDS, name: 'seabirds', least: 0.25, fewest: 4, members: 9, groups: 9, spacing: 16, roam: [3, 6], speed: 1.9, spread: 2.4, size: 0.85,
-  // Charrán, blanco, y piquero, blanco con las puntas negras.
-  bodies: [bird([1, 1, 1], [0.95, 0.97, 1], [0.85, 0.9, 0.95]), bird([1, 0.98, 0.92], [0.96, 0.96, 0.95], [0.1, 0.1, 0.12])],
+  // Planean mucho y baten poco.
+  wing: { rate: 7, lift: 0.17, glide: 0.92 }, bodies: [TERN.body, BOOBY.body], triangles: TERN.triangles,
 };
+
+/** Zorro volador: alas de membrana con picos entre los dedos, cuello dorado, orejas y casi sin cola. */
+const FLYING_FOX = (() => {
+  const [fur, gold, skin, bone]: Rgb[] = [[0.27, 0.2, 0.15], [0.78, 0.53, 0.22], [0.17, 0.13, 0.12], [0.36, 0.27, 0.22]];
+  return winged(
+    [[0, 0.005, 0.25, fur, 0], [0, 0.045, 0.16, fur, 0], [0, 0.055, 0.08, gold, 0], [0, 0.045, -0.04, fur, 0], [0, 0, -0.14, fur, 0]],
+    [
+      [0.032, 0.01, 0.15, fur, 0], [0.055, 0, 0.07, gold, 0], [0.045, 0, -0.06, fur, 0], [0.04, 0.095, 0.15, bone, 0],
+      // Hombro, muñeca y punta; después, dedos y huecos del borde trasero hasta la cadera.
+      [0.04, 0.015, 0.09, bone, 0], [0.25, 0.03, 0.17, bone, 0.4], [0.56, 0, 0, bone, 1], [0.42, 0, -0.02, skin, 0.75], [0.38, 0, -0.14, bone, 0.7],
+      [0.27, 0.005, -0.06, skin, 0.48], [0.2, 0.005, -0.17, bone, 0.36], [0.12, 0.01, -0.08, skin, 0.2], [0.035, 0.005, -0.13, skin, 0],
+    ],
+    [
+      0, 1, 5, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 4, 7, 1, 5, 8,
+      10, 11, 12, 10, 12, 13, 10, 13, 14, 10, 14, 15, 10, 15, 16, 10, 16, 17, 10, 17, 9,
+    ],
+  );
+})();
 const BATS: Kind = {
-  ...BIRDS, name: 'bats', fewest: 2, members: 5, groups: 6, spacing: 25, roam: [4, 7], speed: 1, spread: 2.2, size: 1.35,
-  // Pardos, con el cuello dorado y las alas casi negras.
-  bodies: [bird([0.36, 0.29, 0.2], [0.17, 0.14, 0.12], [0.09, 0.08, 0.08])],
+  ...BIRDS, name: 'bats', fewest: 2, members: 5, groups: 6, spacing: 25, roam: [4, 7], speed: 1, spread: 2.2, size: 1.1,
+  // Aletean sin parar, despacio y con amplitud.
+  wing: { rate: 5.5, lift: 0.3, glide: 0 }, bodies: [FLYING_FOX.body], triangles: FLYING_FOX.triangles,
 };
 const FISH: Kind = {
   name: 'fish', fewest: 8, members: 16, groups: 44, spacing: 5, roam: [0.7, 1.7], speed: 0.4, spread: 0.95, size: 1.5, leave: -0.3,
@@ -86,6 +127,7 @@ attribute float present;
 uniform mat4 viewProjection;
 uniform vec4 groups[GROUPS];
 uniform vec4 habit;
+uniform vec3 wing;
 uniform float time;
 uniform float shown;
 varying vec4 paint;
@@ -97,8 +139,8 @@ void main() {
   place += vec3(sin(time * 0.7 + a * 3.0), 0.5 * sin(time * 0.9 + a * 5.0), cos(time * 0.6 + a * 7.0)) * habit.x * 0.16;
   vec3 p = position;
   if (habit.z > 0.5) {
-    float flap = mix(0.18, 1.0, smoothstep(-0.2, 0.5, sin(time * 0.8 + a * 2.0)));
-    p.y += color.a * color.a * (0.05 + 0.2 * flap * sin(time * 11.0 + a * 4.0));
+    float flap = mix(1.0 - wing.z, 1.0, smoothstep(-0.2, 0.5, sin(time * 0.8 + a * 2.0)));
+    p.y += color.a * color.a * (0.05 + wing.y * flap * sin(time * wing.x + a * 4.0));
   } else {
     p.x += sin(time * 7.0 + a * 4.0 + position.z * 9.0) * 0.045 * color.a;
   }
@@ -176,7 +218,7 @@ class Herd {
 
     const material = new ShaderMaterial(kind.name, scene, 'wildlife', {
       attributes: ['position', 'color', 'who', 'present'],
-      uniforms: ['viewProjection', 'groups', 'habit', 'time', 'shown'],
+      uniforms: ['viewProjection', 'groups', 'habit', 'wing', 'time', 'shown'],
       defines: [`#define GROUPS ${kind.groups}`],
       needAlphaBlending: true,
     });
@@ -186,6 +228,7 @@ class Herd {
       material.getEffect()
         .setFloatArray4('groups', this.spots)
         .setFloat4('habit', kind.spread, kind.leave, kind.leave > 0 ? 1 : 0, kind.size)
+        .setFloat3('wing', kind.wing?.rate ?? 0, kind.wing?.lift ?? 0, kind.wing?.glide ?? 0)
         .setFloat('time', (performance.now() / 1000) % 3600)
         .setFloat('shown', 1 - levels().island);
     });
