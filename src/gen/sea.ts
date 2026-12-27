@@ -149,11 +149,11 @@ export function buildSeaFloor(
       height[i] = Math.min(-0.0005, sum / 9);
     }
   }
-  carvePasses(height, flow, rivers, reef, shape, n);
+  carvePasses(height, flow, rivers, reef, coast, shape, n);
   return { reef, swell };
 }
 
-function carvePasses(height: Float32Array, flow: Float32Array, rivers: River[], reef: Float32Array, bend: Noise2, n: number): void {
+function carvePasses(height: Float32Array, flow: Float32Array, rivers: River[], reef: Float32Array, coast: Float32Array, bend: Noise2, n: number): void {
   const scale = n / 512;
   const open = flood(n, border(n), (i) => height[i] < -OPEN_SEA);
   const starts: number[] = [];
@@ -182,7 +182,8 @@ function carvePasses(height: Float32Array, flow: Float32Array, rivers: River[], 
         const j = py * n + px;
         if (height[j] > 0) continue;
         const clear = 1 - smoothstep(width * 0.4, width, Math.sqrt((px - x) * (px - x) + (py - y) * (py - y)) / scale);
-        height[j] = Math.min(height[j], -depth * clear);
+        // El fondo baja poco a poco desde la orilla: un río deja su arena en la boca, no un foso.
+        height[j] = Math.min(height[j], -Math.min(depth * clear, 0.0015 + 0.0045 * Math.max(0, coast[j] / scale - 0.5)));
         reef[j] = Math.min(reef[j], 1 - clear);
       }
     }

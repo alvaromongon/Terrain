@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateIsland } from '../src/gen/island';
+import { hashSeed } from '../src/gen/random';
 import { buildChunk, CHUNK, chunkVisible, DetailedGround, LEVELS, levelFor } from '../src/scene/chunks';
 import { elevation } from '../src/scene/space';
 
@@ -42,6 +43,25 @@ describe('bloques de terreno', () => {
       }
     }
     expect(worst).toBeLessThan(0.3);
+  });
+
+  it('la orilla no se levanta en labio ante el fondo del mar', () => {
+    // Una isla con pasos hondos frente a las desembocaduras.
+    const island = generateIsland(hashSeed('Sevilla'), 512);
+    const [n, ground] = [island.size, new DetailedGround(island)];
+    let worst = -Infinity;
+    for (let y = 2; y < n - 3; y++) {
+      for (let x = 2; x < n - 3; x++) {
+        const corners = [0, 1, n, n + 1].map((d) => elevation(island.height[y * n + x + d]));
+        let sea = false;
+        for (const dy of [-1, 0, 1, 2]) for (const dx of [-1, 0, 1, 2]) sea ||= island.height[(y + dy) * n + x + dx] <= 0;
+        if (Math.max(...corners) <= 0 || !sea) continue;
+        for (const [u, v] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {
+          worst = Math.max(worst, ground.at(x + u, y + v) - Math.max(...corners));
+        }
+      }
+    }
+    expect(worst).toBeLessThan(0.05);
   });
 
   it('ningún bloque con tierra se descarta', () => {

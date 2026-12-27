@@ -6,12 +6,12 @@ import { CreateIcoSphere } from '@babylonjs/core/Meshes/Builders/icoSphereBuilde
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Plane } from '@babylonjs/core/Maths/math.plane';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { LifeMap } from './lifeMap';
 import type { Scene } from '@babylonjs/core/scene';
 import { Biome } from '../gen/biomes';
 import { riverDistance } from '../gen/hydrology';
-import { Tree, TREE_STRIDE, type Island } from '../gen/island';
+import { Tree, TREE_KINDS, TREE_STRIDE, type Island } from '../gen/island';
 import { createRng, type Rng } from '../gen/random';
 import { CHUNK, chunkVisible, DetailedGround } from './chunks';
 import { createFoliageMaterial, FAR, FAR_COLOR, FAR_NORMAL, Part } from './foliageMaterial';
@@ -20,7 +20,7 @@ import { elevation, toWorldX, toWorldZ, WORLD } from './space';
 
 type Rgb = [number, number, number];
 /** Altura aproximada del árbol más grande. */
-const TALLEST = 1.5;
+const TALLEST = 2.1;
 const BARK: Rgb = [0.42, 0.32, 0.23];
 
 /** Distancia hasta la que se ven árboles completos, y hasta la que aparece el sotobosque. */
@@ -92,8 +92,18 @@ export class Vegetation {
     const round = crown(scene, 0.68, 0.95, [0.04, 0.95, 0.03], [0.27, 0.45, 0.19]);
     const pointed = cone(scene, 0.95, 1.5, 0.95, [0.22, 0.39, 0.26]);
     const flat = crown(scene, 0.62, 0.42, [0, 0.75, 0], [0.47, 0.51, 0.24]);
-    this.full = [palm(scene, 9), broadleaf(scene, round), conifer(scene, pointed), acacia(scene, flat)];
-    this.simple = [palm(scene, FEW_FRONDS), build('broadleaf-far', [trunk(scene, 0.7, 0.16), round]), build('conifer-far', [pointed]), build('acacia-far', [trunk(scene, 0.75, 0.12), flat])];
+    const low = crown(scene, 0.62, 0.55, [0, 0.86, 0], [0.17, 0.36, 0.17]);
+    const wide = crown(scene, 1, 0.5, [0, 1.12, 0], [0.2, 0.36, 0.14]);
+    const red = crown(scene, 0.58, 0.8, [0, 0.95, 0], [0.38, 0.38, 0.2]);
+    const tall = crown(scene, 0.66, 0.62, [0, 1.85, 0], [0.3, 0.47, 0.16]);
+    // En el orden de `Tree`.
+    this.full = [
+      palm(scene, 9), broadleaf(scene, round), conifer(scene, pointed), acacia(scene, flat), mangrove(scene, low),
+      fig(scene, wide), fern(scene, 13), pandanus(scene, 9), rata(scene, red), emergent(scene, tall),
+    ];
+    this.simple = [palm(scene, FEW_FRONDS), build('broadleaf-far', [trunk(scene, 0.7, 0.16), round]), build('conifer-far', [pointed]), build('acacia-far', [trunk(scene, 0.75, 0.12), flat]),
+      build('mangrove-far', [trunk(scene, 0.7, 0.1), low]), build('fig-far', [trunk(scene, 0.9, 0.34), wide]), fern(scene, FEW_FRONDS), pandanus(scene, FEW_FRONDS),
+      build('rata-far', [trunk(scene, 0.7, 0.13), red]), build('emergent-far', [trunk(scene, 1.6, 0.15), tall])];
     this.undergrowth = [grass(scene), bush(scene), rock(scene), taro(scene)];
     for (const mesh of [...this.full, ...this.simple, ...this.undergrowth]) {
       mesh.material = this.material;
@@ -170,14 +180,15 @@ export class Vegetation {
     for (let t = 0; t < trees.length; t += TREE_STRIDE) {
       const [gx, gy, kind, scale, tint] = trees.subarray(t, t + TREE_STRIDE);
       const key = Math.floor(gy / CHUNK) * side + Math.floor(gx / CHUNK);
-      if (!plots.has(key)) plots.set(key, [0, 1, 2, 3].map(() => new BatchBuilder()));
+      if (!plots.has(key)) plots.set(key, Array.from({ length: TREE_KINDS }, () => new BatchBuilder()));
       const light = 0.8 + 0.4 * ((tint * 7) % 1);
       plots.get(key)![kind].add(
         toWorldX(gx, n), this.ground.at(gx, gy) - 0.05, toWorldZ(gy, n),
         tint * 40, scale * 0.62, 0.85 + 0.3 * tint,
-        [light * (0.92 + 0.2 * tint), light, light * 0.95],
-        // Palmeras y coníferas no pierden el verde.
-        THIRST[this.island.biome[(gy | 0) * n + (gx | 0)]] * (kind === Tree.Palm || kind === Tree.Conifer ? 0.2 : 1),
+        // Unos tiran a amarillo y otros a azul: ni dos de la misma especie son iguales.
+        [light * (0.84 + 0.36 * ((tint * 13) % 1)), light, light * (0.8 + 0.3 * ((tint * 29) % 1))],
+        // Palmeras, pandanos y coníferas no pierden el verde.
+        THIRST[this.island.biome[(gy | 0) * n + (gx | 0)]] * (kind === Tree.Palm || kind === Tree.Pandanus || kind === Tree.Conifer ? 0.2 : 1),
       );
     }
     // También los bloques sin árboles pueden tener hierba y rocas.
@@ -199,7 +210,7 @@ export class Vegetation {
           center: new Vector3(toWorldX(mx, n), (low + high) / 2, toWorldZ(my, n)),
           reach: Math.hypot(half, half, (high - low) / 2) + TALLEST, visible: true,
           cx, cy, x: toWorldX(mx, n), z: toWorldZ(my, n), low, high,
-          trees: plots.get(cy * side + cx)?.map((b) => b.finish()) ?? [EMPTY, EMPTY, EMPTY, EMPTY],
+          trees: plots.get(cy * side + cx)?.map((b) => b.finish()) ?? Array.from({ length: TREE_KINDS }, () => EMPTY),
           undergrowth: null, detail: 0,
         });
       }
@@ -551,6 +562,89 @@ function broadleaf(scene: Scene, far: Silhouette): Mesh {
   ]);
 }
 
+/** Palo recto de un punto a otro. De lejos se recoge en `into`, dentro de la copa. */
+function limb(scene: Scene, from: Rgb, to: Rgb, thick: number, thin: number, color: Rgb, into?: Rgb): Piece {
+  const [a, b] = [new Vector3(...from), new Vector3(...to)];
+  const along = b.subtract(a);
+  const mesh = CreateCylinder('limb', { height: along.length(), diameterBottom: thick, diameterTop: thin, tessellation: 4, cap: Mesh.NO_CAP }, scene);
+  mesh.position = a.add(b).scale(0.5);
+  mesh.rotationQuaternion = Quaternion.FromUnitVectorsToRef(Vector3.Up(), along.normalize(), new Quaternion());
+  return { mesh, color, part: Part.Solid, far: into && (() => ({ at: into })) };
+}
+
+/** Raíces en zancos: salen del tronco, se arquean y se clavan alrededor. */
+function stilts(scene: Scene, count: number, reach: number, top: number, thick: number, color: Rgb, into?: Rgb): Piece[] {
+  return Array.from({ length: count }, (_, k) => {
+    const a = k * 2.39996;
+    const r = reach * (0.75 + 0.25 * ((k * 0.618) % 1));
+    const knee: Rgb = [Math.cos(a) * r * 0.62, top * (0.62 + 0.12 * (k % 3)), Math.sin(a) * r * 0.62];
+    return [
+      limb(scene, [0, top * (0.85 + 0.1 * (k % 3)), 0], knee, thick, thick * 0.9, color, into),
+      limb(scene, knee, [Math.cos(a) * r, 0, Math.sin(a) * r], thick * 0.9, thick * 0.6, color, into),
+    ];
+  }).flat();
+}
+
+function mangrove(scene: Scene, far: Silhouette): Mesh {
+  const root: Rgb = [0.44, 0.33, 0.26];
+  return build('mangrove', [
+    trunk(scene, 0.7, 0.1),
+    ...stilts(scene, 8, 0.52, 0.52, 0.055, root, [0, 0.5, 0]),
+    crown(scene, 0.52, 0.5, [0, 0.86, 0], [0.12, 0.26, 0.12], far),
+    sprigs(scene, 34, [0, 0.86, 0], [0.56, 0.3, 0.56], 0.42, [0.2, 0.46, 0.21], far),
+  ]);
+}
+
+/** Puntos de color repartidos por la copa: fruta. */
+function fruit(scene: Scene, count: number, at: Rgb, radius: Rgb, size: number, color: Rgb): Piece[] {
+  return Array.from({ length: count }, (_, k) => {
+    const y = 0.55 - (k + 0.5) * (1.25 / count);
+    const r = Math.sqrt(1 - y * y);
+    const mesh = CreateIcoSphere('fruit', { radius: size, subdivisions: 1 }, scene);
+    mesh.position.set(at[0] + Math.cos(k * 2.39996) * r * radius[0], at[1] + y * radius[1], at[2] + Math.sin(k * 2.39996) * r * radius[2]);
+    return { mesh, color, part: Part.Solid, far: () => ({ at }) };
+  });
+}
+
+function fig(scene: Scene, far: Silhouette): Mesh {
+  const wood: Rgb = [0.47, 0.41, 0.34];
+  // Raíces que bajan de las ramas y se hacen troncos.
+  const props = Array.from({ length: 7 }, (_, k) => {
+    const [c, s] = [Math.cos(k * 2.39996), Math.sin(k * 2.39996)];
+    const r = 0.3 + 0.07 * k;
+    return limb(scene, [c * r, 0, s * r], [c * r * 0.9, 1.1, s * r * 0.9], 0.05 + 0.02 * (k % 3), 0.07, wood, [0, 1.1, 0]);
+  });
+  return build('fig', [
+    trunk(scene, 0.9, 0.34),
+    ...props,
+    crown(scene, 0.86, 0.44, [0, 1.12, 0], [0.13, 0.25, 0.1], far),
+    sprigs(scene, 54, [0, 1.12, 0], [0.9, 0.42, 0.9], 0.6, [0.24, 0.45, 0.17], far),
+    ...fruit(scene, 26, [0, 1.12, 0], [1.02, 0.52, 1.02], 0.02, [0.85, 0.36, 0.1]),
+  ]);
+}
+
+function rata(scene: Scene, far: Silhouette): Mesh {
+  return build('rata', [
+    trunk(scene, 0.7, 0.13),
+    { ...limb(scene, [0, 0.35, 0], [0.3, 0.85, 0.1], 0.08, 0.05, BARK, [0, 0.9, 0]) },
+    crown(scene, 0.48, 0.74, [0, 0.95, 0], [0.24, 0.3, 0.18], far),
+    sprigs(scene, 28, [0, 0.95, 0], [0.5, 0.4, 0.5], 0.44, [0.36, 0.46, 0.27], far),
+    sprigs(scene, 15, [0, 1, 0], [0.57, 0.45, 0.57], 0.21, [0.86, 0.13, 0.09], far),
+  ]);
+}
+
+function emergent(scene: Scene, far: Silhouette): Mesh {
+  return build('emergent', [
+    trunk(scene, 1.6, 0.15),
+    limb(scene, [0, 1.2, 0], [0.4, 1.72, 0.1], 0.08, 0.05, BARK, [0, 1.8, 0]),
+    limb(scene, [0, 1.3, 0], [-0.3, 1.75, -0.28], 0.08, 0.05, BARK, [0, 1.8, 0]),
+    crown(scene, 0.52, 0.55, [0, 1.85, 0], [0.22, 0.34, 0.12], far),
+    sprigs(scene, 22, [0, 1.98, 0], [0.42, 0.28, 0.42], 0.5, [0.44, 0.62, 0.22], far),
+    sprigs(scene, 12, [0.42, 1.8, 0.1], [0.3, 0.2, 0.3], 0.42, [0.4, 0.58, 0.2], far),
+    sprigs(scene, 12, [-0.34, 1.76, -0.3], [0.3, 0.2, 0.3], 0.42, [0.38, 0.55, 0.2], far),
+  ]);
+}
+
 function acacia(scene: Scene, far: Silhouette): Mesh {
   return build('acacia', [
     trunk(scene, 0.75, 0.12),
@@ -705,9 +799,8 @@ const PALM_HEIGHT = 1.5;
 /** Cuánto se vence el tronco a cada altura. */
 const lean = (y: number) => 0.24 * (y / PALM_HEIGHT) ** 2;
 
-function palm(scene: Scene, fronds: number): Mesh {
-  // Cada hoja es un arco de tres tramos con el nervio en alto y los lados caídos.
-  const ribs = [[0.02, 0, 0.1], [0.38, 0.2, 0.16], [0.8, 0.08, 0.16], [1.14, -0.32, 0.1]];
+/** Corona de hojas en arco. `ribs`: distancia, altura y media anchura de cada tramo; `droop`: cuánto cuelgan las viejas. */
+function rosette(scene: Scene, fronds: number, at: Rgb, ribs: [number, number, number][], droop: number, color: Rgb, part = Part.Frond): Piece {
   const spread = (angle: (k: number) => number, level: (k: number) => number) => {
     const positions: number[] = [];
     const normals: number[] = [];
@@ -715,9 +808,9 @@ function palm(scene: Scene, fronds: number): Mesh {
       const [c, s] = [Math.cos(angle(k)), Math.sin(angle(k))];
       for (const [r, h, w] of ribs) {
         // Las hojas viejas cuelgan más.
-        const y = PALM_HEIGHT + h - level(k) * r * r;
+        const y = at[1] + h - level(k) * r * r;
         for (const side of [-1, 0, 1]) {
-          positions.push(lean(PALM_HEIGHT) + c * r - s * w * side, y - Math.abs(side) * w * 0.45, s * r + c * w * side);
+          positions.push(at[0] + c * r - s * w * side, y - Math.abs(side) * w * 0.45, at[2] + s * r + c * w * side);
           const n = new Vector3(c * (0.25 + 0.4 * r) - s * side * 0.35, 0.9, s * (0.25 + 0.4 * r) + c * side * 0.35).normalize();
           normals.push(n.x, n.y, n.z);
         }
@@ -738,14 +831,40 @@ function palm(scene: Scene, fronds: number): Mesh {
       }
     }
   }
-  const near = spread((k) => (k / fronds) * Math.PI * 2, (k) => (fronds === FEW_FRONDS ? 0.2 : (k % 3) * 0.2));
-  // De lejos, las hojas de más se pliegan sobre las de la palma simple.
-  const folded = spread((k) => (Math.floor((k * FEW_FRONDS) / fronds) / FEW_FRONDS) * Math.PI * 2, () => 0.2);
+  const near = spread((k) => (k / fronds) * Math.PI * 2, (k) => (fronds === FEW_FRONDS ? droop : (k % 3) * droop));
+  // De lejos, las hojas de más se pliegan sobre las de la planta simple.
+  const folded = spread((k) => (Math.floor((k * FEW_FRONDS) / fronds) / FEW_FRONDS) * Math.PI * 2, () => droop);
   const data = new VertexData();
   Object.assign(data, { positions: near.positions, normals: near.normals, uvs, indices });
-  const leaves = new Mesh('fronds', scene);
-  data.applyToMesh(leaves);
+  const mesh = new Mesh('fronds', scene);
+  data.applyToMesh(mesh);
+  return {
+    mesh, color, part, shade: Float32Array.from(shade),
+    far: fronds === FEW_FRONDS ? undefined : (_, i) => ({ at: vertexAt(folded.positions, i), normal: vertexAt(folded.normals, i) }),
+  };
+}
 
+function fern(scene: Scene, fronds: number): Mesh {
+  return build('fern', [
+    limb(scene, [0, 0, 0], [0, 0.95, 0], 0.13, 0.08, [0.24, 0.17, 0.12]),
+    rosette(scene, fronds, [0, 0.94, 0], [[0.02, 0, 0.07], [0.32, 0.17, 0.2], [0.68, 0.12, 0.2], [0.94, -0.12, 0.08]], 0.22, [0.36, 0.6, 0.2]),
+  ]);
+}
+
+function pandanus(scene: Scene, fronds: number): Mesh {
+  const wood: Rgb = [0.5, 0.43, 0.34];
+  const heads: Rgb[] = [[0.3, 1, 0.06], [-0.24, 0.88, 0.22], [-0.04, 1.14, -0.28]];
+  const fork: Rgb = [0, 0.6, 0];
+  return build('pandanus', [
+    limb(scene, [0, 0.12, 0], fork, 0.11, 0.09, wood),
+    ...stilts(scene, 5, 0.26, 0.36, 0.05, wood),
+    ...heads.map((at) => limb(scene, fork, at, 0.08, 0.06, wood)),
+    // Hojas largas como cintas, sin foliolos.
+    ...heads.map((at) => rosette(scene, fronds, at, [[0.02, 0, 0.045], [0.2, 0.2, 0.05], [0.42, 0.14, 0.04], [0.58, -0.14, 0.008]], 0.5, [0.38, 0.52, 0.27], Part.Crown)),
+  ]);
+}
+
+function palm(scene: Scene, fronds: number): Mesh {
   const stem = CreateCylinder('trunk', { height: PALM_HEIGHT, diameterBottom: 0.13, diameterTop: 0.07, tessellation: 4, subdivisions: 3, cap: Mesh.NO_CAP }, scene);
   const p = stem.getVerticesData(VertexBuffer.PositionKind)!;
   for (let i = 0; i < p.length; i += 3) {
@@ -755,9 +874,6 @@ function palm(scene: Scene, fronds: number): Mesh {
   stem.setVerticesData(VertexBuffer.PositionKind, p);
   return build('palm', [
     { mesh: stem, color: [0.5, 0.42, 0.32], part: Part.Solid },
-    {
-      mesh: leaves, color: [0.36, 0.53, 0.2], part: Part.Frond, shade: Float32Array.from(shade),
-      far: fronds === FEW_FRONDS ? undefined : (_, i) => ({ at: vertexAt(folded.positions, i), normal: vertexAt(folded.normals, i) }),
-    },
+    rosette(scene, fronds, [lean(PALM_HEIGHT), PALM_HEIGHT, 0], [[0.02, 0, 0.1], [0.38, 0.2, 0.16], [0.8, 0.08, 0.16], [1.14, -0.32, 0.1]], 0.2, [0.36, 0.53, 0.2]),
   ]);
 }

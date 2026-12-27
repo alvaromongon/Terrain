@@ -49,7 +49,19 @@ export const enum Tree {
   Broadleaf,
   Conifer,
   Acacia,
+  /** Mangle, con raíces en zancos. */
+  Mangrove,
+  /** Higuera baniana: la fruta de la que viven aves y murciélagos. */
+  Fig,
+  /** Helecho arborescente. */
+  Fern,
+  Pandanus,
+  /** Metrosidero, de flor roja. */
+  Rata,
+  /** Árboles altos que asoman por encima de la selva, como la Pometia. */
+  Emergent,
 }
+export const TREE_KINDS = 10;
 export const TREE_STRIDE = 5;
 
 /** Dirección hacia el sol: x este, y sur (como la malla), z arriba. Compartida con la escena. */
@@ -269,6 +281,17 @@ function growMangrove(
   }
 }
 
+/** Qué especie crece en cada sitio, en vez de la más común de su forma. */
+function speciesFor(common: Tree, b: Biome, height: number, riverside: boolean, pick: number): Tree {
+  const wet = b === Biome.Rainforest || b === Biome.CloudForest;
+  if (common === Tree.Palm) return height < 0.012 && pick < 0.35 ? Tree.Pandanus : wet && height > 0.012 && pick < 0.45 ? Tree.Emergent : common;
+  if (common !== Tree.Broadleaf) return b === Biome.MontaneForest && pick < 0.3 ? Tree.Rata : common;
+  if (b === Biome.CloudForest) return pick < 0.38 ? Tree.Fern : pick < 0.62 ? Tree.Rata : common;
+  if (b === Biome.MontaneForest) return pick < 0.45 ? Tree.Rata : pick < 0.55 ? Tree.Fern : common;
+  if (b === Biome.Rainforest) return pick < 0.09 ? Tree.Fig : pick < 0.36 ? Tree.Emergent : pick < (riverside ? 0.6 : 0.44) ? Tree.Fern : common;
+  return b === Biome.Woodland && pick < 0.07 ? Tree.Fig : common;
+}
+
 function plantTrees(
   seed: number,
   height: Float32Array,
@@ -307,16 +330,17 @@ function plantTrees(
       if (roll > chance) continue;
       const h = height[i];
       let kind = Tree.Broadleaf;
-      if (b === Biome.Mangrove) kind = Tree.Broadleaf;
+      if (b === Biome.Mangrove) kind = Tree.Mangrove;
       else if (b === Biome.Beach || (h < 0.035 && tint < 0.6 && b !== Biome.Arid)) kind = Tree.Palm;
       else if (!riverside && (b === Biome.Arid || b === Biome.Savanna)) kind = Tree.Acacia;
       else if (b === Biome.Alpine || (b === Biome.MontaneForest && tint < 0.7)) kind = Tree.Conifer;
-      trees.push(x, y, kind, (0.7 + 0.6 * size) * (b === Biome.Mangrove ? 0.85 : 1), tint);
+      kind = speciesFor(kind, b, h, riverside, hash2(i, 83));
+      trees.push(x, y, kind, (kind === Tree.Fig ? 1.4 : 1) * (0.7 + 0.6 * size) * (b === Biome.Mangrove ? 0.85 : 1), tint);
       // Un manglar es una maraña: cada árbol tiene otros pegados, si caen también en él.
       for (let k = 0; b === Biome.Mangrove && k < 3; k++) {
         const [mx, my] = [x + (hash2(i, 91 + k) - 0.5) * 1.8 * step, y + (hash2(i, 95 + k) - 0.5) * 1.8 * step];
         if (biome[(my | 0) * n + (mx | 0)] !== Biome.Mangrove || riverDistance(river.distance, n, mx, my) < 0.35) continue;
-        trees.push(mx, my, Tree.Broadleaf, 0.5 + 0.4 * hash2(i, 99 + k), tint);
+        trees.push(mx, my, Tree.Mangrove, 0.58 + 0.32 * hash2(i, 99 + k), tint);
       }
     }
   }
