@@ -39,6 +39,8 @@ const SOWN_FELT = 0.12;
 /** Lo mismo para los murciélagos, y abono de aves marinas que se nota. */
 const CARRIED_FELT = 0.15;
 const GUANO_FELT = 0.3;
+/** Manglar cercano que se nota en los peces. */
+const NURSERY_FELT = 0.4;
 
 const crowd = (v: number, what: string) => (v > 0.65 ? `Muchas ${what}` : v > 0.3 ? `Algunas ${what}` : v > 0.05 ? `Pocas ${what}` : `Sin ${what}`);
 
@@ -59,6 +61,11 @@ export function wildlife(before: LifeState, now: LifeState, cell: number): strin
     lines.push(`${crowd(bats, 'murciélagos de la fruta').replace('uchas', 'uchos').replace('lgunas', 'lgunos').replace('ocas', 'ocos')}: ${
       bats > 0.7 * batsThen ? 'llevan semillas a los claros lejanos' : 'tienen pocas crías y tardan décadas en volver a ser muchos'}`);
   }
+  const [crabs, crabsThen] = [now.crabs[at], before.crabs[at]];
+  if (crabsThen > 0.3) {
+    lines.push(`${crowd(crabs, 'cangrejos de tierra').replace('uchas', 'uchos').replace('lgunas', 'lgunos').replace('ocas', 'ocos')}: ${
+      crabs > 0.7 * crabsThen ? 'entierran la hojarasca y se comen los brotes' : 'sin sombra húmeda se van; las crías llegan del mar y tardan años'}`);
+  }
   const [nests, nestsThen] = [now.seabirds[at], before.seabirds[at]];
   if (Math.max(nests, nestsThen) > 0.15) {
     lines.push(`${crowd(nests, 'aves marinas')}: ${
@@ -72,6 +79,9 @@ export function wildlife(before: LifeState, now: LifeState, cell: number): strin
       : now.coral[at] < 0.85 ? 'con menos coral tienen menos comida y refugio' : 'el agua ya está clara y van volviendo'}`);
   }
   if (fishThen > 0.05 && now.guano[at] > GUANO_FELT) lines.push('El guano de las aves marinas abona el agua: hay más peces y el coral crece antes');
+  if (fishThen > 0.05 && before.nursery[at] > NURSERY_FELT) {
+    lines.push(now.nursery[at] > 0.7 * before.nursery[at] ? 'Muchos peces se crían entre las raíces del manglar cercano' : 'Falta manglar donde se críen los peces jóvenes');
+  }
   return lines;
 }
 
@@ -104,9 +114,12 @@ export function explain(before: LifeState, now: LifeState, cell: number): string
   if (now.loam[at] > LOAM_FELT) lines.push('Una crecida excepcional arrancó árboles y dejó limo, que abona la tierra unos años');
   if (now.scar[at] > SCAR_FELT) lines.push('Aquí se deslizó la ladera: la lluvia de un temporal empapó la tierra y las raíces no la sujetaron');
   if (wooded && now.broken[at] > BROKEN_FELT) lines.push('Un ciclón partió muchos árboles; casi todos rebrotan');
+  const swamp = before.mangrove[at] > 0;
+  if (swamp) lines.push('Las raíces del manglar frenan el barro de los ríos antes de que llegue al coral');
   if (forestLeft < 0.85) {
     lines.push(`Queda el ${percent(forestLeft)} del bosque: ${
-      soilLeft < 0.6 ? 'sin suelo donde enraizar, apenas vuelve'
+      swamp ? 'sus semillas llegan flotando de otros manglares y vuelve en una o dos décadas'
+      : soilLeft < 0.6 ? 'sin suelo donde enraizar, apenas vuelve'
       : now.sown[at] > SOWN_FELT ? 'las aves traen semillas del bosque cercano'
       : now.carried[at] > CARRIED_FELT ? 'queda lejos para las aves; solo los murciélagos traen semillas'
       : 'el bosque queda lejos y casi no llegan semillas'}`);

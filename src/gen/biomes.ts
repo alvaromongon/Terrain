@@ -47,14 +47,13 @@ export const PEAK_METERS = 2400;
 /** Temperatura media en °C; `height` normalizada: 0 costa, 1 cumbre. */
 export const temperature = (height: number) => 27 - 24 * height;
 
-/** `ash`: de 0 a 1, cercanía a un cráter activo. */
+/** `ash`: de 0 a 1, cercanía a un cráter activo. El manglar no sale del clima: ver `growMangrove`. */
 export function classify(height: number, rain: number, bands: RainBands, ash = 0): Biome {
   if (height <= 0) return Biome.Ocean;
   const t = temperature(height);
   if (ash > 0.5) return Biome.Lava;
   if (t < 7) return Biome.Snow;
   if (t < 14.5) return Biome.Alpine;
-  if (height < 0.012 && rain >= bands.wet) return Biome.Mangrove;
   if (height < 0.004) return Biome.Beach;
   if (rain < bands.arid) return Biome.Arid;
   if (rain < bands.dry) return Biome.Savanna;
