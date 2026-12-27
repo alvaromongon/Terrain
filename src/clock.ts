@@ -1,0 +1,102 @@
+import type { Season } from './gen/seasons';
+
+const DAY = 1 / 365;
+const HOUR = DAY / 24;
+/** Lo que dura una marea, de pleamar a pleamar. */
+const TIDE_CYCLE = 12.42 * HOUR;
+
+export interface Pace {
+  /** Años que pasan por segundo. */
+  years: number;
+  /** Lo que es un segundo. */
+  name: string;
+  /** Qué se puede ver a esta velocidad. */
+  shows: string;
+}
+
+/** De más lento a más rápido. */
+export const PACES: readonly Pace[] = [
+  { years: HOUR, name: '1 hora', shows: 'Se ve subir y bajar la marea' },
+  { years: DAY, name: '1 día', shows: 'Se ven las crecidas; la marea va demasiado rápida' },
+  { years: 7 * DAY, name: '1 semana', shows: 'Se ven lluvias, crecida y seca' },
+  { years: 1 / 12, name: '1 mes', shows: 'Se ven lluvias y seca; la crecida, demasiado rápida' },
+  { years: 1, name: '1 año', shows: 'Se ve cambiar el bosque; las estaciones, demasiado rápidas' },
+  { years: 2.5, name: '2,5 años', shows: 'Un siglo en 40 segundos' },
+];
+export const DEFAULT_PACE = 3;
+
+/** Segundos que tiene que durar algo en pantalla para pintarlo: menos sería un parpadeo. */
+const GLIMPSE = 2;
+const visible = (duration: number, { years }: Pace) => duration / years >= GLIMPSE;
+
+const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v - from) / (to - from)));
+
+/** La crecida de cada año, en partes del año: mes y medio dentro de las lluvias, que ocupan la primera mitad. */
+const FLOOD = { rise: 0.2, full: 0.23, ebb: 0.3, end: 0.345 };
+const DRY_START = 0.5;
+
+export interface Weather {
+  dry: number;
+  flood: number;
+}
+
+/** De 0 a 1, cómo de seco es un año según su lluvia. */
+const drought = (rain: number) => 1 - ramp(0.55, 0.9, rain);
+
+/** Lo que se ve en un momento del año, según lo que ha llovido y la velocidad. */
+export function weatherAt(time: number, rain: number, pace: Pace): Weather {
+  if (!visible(1 - DRY_START, pace)) return { dry: drought(rain), flood: 0 };
+  const at = time - Math.floor(time);
+  const thirst = drought(rain);
+  // Amarillea al acabar las lluvias y reverdece con las primeras; en un año seco, casi no reverdece.
+  const season = at < DRY_START ? 1 - ramp(0, 0.08, at) : ramp(DRY_START, 0.72, at);
+  // El primer año empieza ya con todo verde.
+  const dry = Math.max(time < 0.1 ? 0 : season, 0.6 * thirst);
+  if (!visible(FLOOD.end - FLOOD.rise, pace)) return { dry, flood: 0 };
+  return { dry, flood: ramp(FLOOD.rise, FLOOD.full, at) * (1 - ramp(FLOOD.ebb, FLOOD.end, at)) * ramp(0.65, 0.95, rain) };
+}
+
+/** Altura de la marea, de 0 a 1; pleamar cuando pasa demasiado deprisa para verla. */
+export const tideAt = (time: number, pace: Pace) => (visible(TIDE_CYCLE / 2, pace) ? 0.5 + 0.5 * Math.cos((time / TIDE_CYCLE) * 2 * Math.PI) : 1);
+
+/** Estación, si a esta velocidad da tiempo a verla. */
+export function seasonAt(time: number, rain: number, pace: Pace): Season | null {
+  if (!visible(1 - DRY_START, pace)) return null;
+  if (time - Math.floor(time) >= DRY_START) return 'dry';
+  return weatherAt(time, rain, pace).flood > 0.3 ? 'flood' : 'rains';
+}
+
+/** Día del año, solo a las velocidades en las que se siguen los días. */
+export const dayAt = (time: number, pace: Pace) => (visible(DAY * 2, pace) ? Math.floor((time - Math.floor(time)) * 365) + 1 : null);
+
+/** Parte del año en la que se ve lo que ha cambiado: en plena seca, cuando hay fuegos. */
+const RECKONING = 0.75;
+
+/** El paso del tiempo. Cuenta en años; no cruza al siguiente hasta que el ecosistema ha calculado el actual. */
+export class Clock {
+  time = 0;
+  pace = PACES[DEFAULT_PACE];
+
+  get year(): number {
+    return Math.floor(this.time);
+  }
+
+  /** Ya toca enseñar lo que ha cambiado este año. */
+  get reckoned(): boolean {
+    return !visible(1 - DRY_START, this.pace) || this.time - this.year >= RECKONING;
+  }
+
+  /** Avanza `dt` segundos; `ready` dice si el año actual está calculado. Devuelve si empieza otro. */
+  advance(dt: number, ready: boolean): boolean {
+    const { year } = this;
+    const next = this.time + dt * this.pace.years;
+    if (next < year + 1) {
+      this.time = next;
+      return false;
+    }
+    if (!ready) return false;
+    // De uno en uno, aunque se atasque: no se salta ningún año.
+    this.time = Math.min(next, year + 1.9);
+    return true;
+  }
+}

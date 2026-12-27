@@ -19,16 +19,9 @@
     </header>
 
     <details id="panel" open>
-      <summary aria-label="Opciones"><span>Estación y marea</span></summary>
-      <div class="segments" role="radiogroup" aria-label="Estación">
-        <label><input type="radio" name="season" value="dry" /><span>Seca</span></label>
-        <label><input type="radio" name="season" value="rains" checked /><span>Lluvias</span></label>
-        <label><input type="radio" name="season" value="flood" /><span>Crecida</span></label>
-      </div>
-      <div class="segments" role="radiogroup" aria-label="Marea">
-        <label><input type="radio" name="tide" value="low" /><span>Marea baja</span></label>
-        <label><input type="radio" name="tide" value="high" checked /><span>Marea alta</span></label>
-      </div>
+      <summary aria-label="Opciones"><span>Opciones</span></summary>
+      <details class="group" open>
+      <summary>Capas</summary>
       <label class="layer"><input type="checkbox" id="soil" /> Calidad del suelo</label>
       <ul class="legend" hidden>
         <li><i class="soil-rich"></i>Excelente</li>
@@ -48,8 +41,8 @@
         <li><i class="yearly"></i>Cada año</li>
         <li><i class="rare"></i>Crecida excepcional</li>
       </ul>
-      <label class="layer"><input type="checkbox" id="fps" /> Mostrar FPS</label>
-      <details class="guide">
+      </details>
+      <details class="group guide">
         <summary>Ayuda</summary>
         <h2>Las líneas del mapa</h2>
         <ul class="legend lines">
@@ -73,12 +66,34 @@
           <dt>Clic</dt><dd>Ver cómo es ese sitio</dd>
         </dl>
       </details>
+      <details class="group">
+        <summary>Pruebas</summary>
+        <h2>Estación</h2>
+        <div class="segments" role="radiogroup" aria-label="Estación">
+          <label><input type="radio" name="season" value="" checked /><span>Auto</span></label>
+          <label><input type="radio" name="season" value="dry" /><span>Seca</span></label>
+          <label><input type="radio" name="season" value="rains" /><span>Lluvias</span></label>
+          <label><input type="radio" name="season" value="flood" /><span>Crecida</span></label>
+        </div>
+        <h2>Marea</h2>
+        <div class="segments" role="radiogroup" aria-label="Marea">
+          <label><input type="radio" name="tide" value="" checked /><span>Auto</span></label>
+          <label><input type="radio" name="tide" value="0" /><span>Baja</span></label>
+          <label><input type="radio" name="tide" value="1" /><span>Alta</span></label>
+        </div>
+        <label class="layer"><input type="checkbox" id="fps" /> Mostrar FPS</label>
+      </details>
     </details>
 
     <section id="years" aria-label="El paso de los años">
-      <p id="news" role="status">Asentando el ecosistema…</p>
+      <p id="news">Asentando el ecosistema…</p>
       <p id="stats"></p>
       <button type="button" id="play" aria-label="Pasar años" disabled><i aria-hidden="true">▶</i> <span>Pasar años</span></button>
+      <div id="speed">
+        <input type="range" id="pace" min="0" step="1" aria-label="Velocidad del tiempo" />
+        <output for="pace"></output>
+        <small></small>
+      </div>
       <button type="button" class="tool" data-tool="fell" aria-pressed="false" disabled>Talar</button>
       <button type="button" class="tool" data-tool="burn" aria-pressed="false" disabled>Quemar</button>
     </section>

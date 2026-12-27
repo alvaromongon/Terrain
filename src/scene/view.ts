@@ -8,7 +8,6 @@ import { Scene } from '@babylonjs/core/scene';
 import { SUN, type Island } from '../gen/island';
 import { MapCamera } from './camera';
 import { seaLevel, surfaceAt, toGridX, toGridY, toWorldX, toWorldZ, WORLD } from './space';
-import type { Season } from '../gen/seasons';
 import type { SeasonState } from './groundMaterial';
 import type { ChunkMessage, LifeChange } from '../gen/worker';
 import { AdaptiveResolution } from './quality';
@@ -52,6 +51,8 @@ export class IslandView {
   private readonly labels: Labels;
   private readonly quality: AdaptiveResolution;
 
+  /** Se llama antes de cada fotograma con los segundos que han pasado. */
+  onFrame: (dt: number) => void = () => {};
   /** Recibe en cada fotograma cuánto está girado el mapa. */
   onHeading: (angle: number) => void = () => {};
 
@@ -76,6 +77,7 @@ export class IslandView {
     this.camera = new MapCamera(this.scene, canvas, () => this.island, (px, py) => this.pick(px, py));
     this.labels = new Labels(labels, this.scene, this.camera);
     this.scene.onBeforeRenderObservable.add(() => {
+      this.onFrame(Math.min(0.5, this.engine.getDeltaTime() / 1000));
       this.advanceSeason(this.engine.getDeltaTime() / 1000);
       this.life?.update(this.engine.getDeltaTime() / 1000);
       this.wildlife?.update(this.engine.getDeltaTime() / 1000, this.season.tide);
@@ -136,13 +138,9 @@ export class IslandView {
     Object.assign(aim, { x: toWorldX(cell % n, n), z: toWorldZ((cell / n) | 0, n), radius: (radius * WORLD) / (n - 1), kind: kind === 'fell' ? 1 : 2 });
   }
 
-  setSeason(season: Season): void {
-    this.goal.dry = season === 'dry' ? 1 : 0;
-    this.goal.flood = season === 'flood' ? 1 : 0;
-  }
-
-  setTide(high: boolean): void {
-    this.goal.tide = high ? 1 : 0;
+  /** Hacia dónde van el tiempo y la marea, de 0 a 1; se llega poco a poco. */
+  setWeather(dry: number, flood: number, tide: number): void {
+    Object.assign(this.goal, { dry, flood, tide });
   }
 
   setLayer(layer: 'risk' | 'landing' | 'soil', on: boolean): void {

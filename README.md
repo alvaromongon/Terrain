@@ -45,7 +45,7 @@ El detalle cercano se calcula al acercarse, en el worker y a partir de la semill
 
 Las olas avanzan hacia la orilla, mojan la arena y rompen en el borde del arrecife, así que los pasos se ven desde lejos (`src/scene/shore.ts`). Las nubes se forman donde más llueve, las cruza el alisio y se apartan al acercarse o al activar una capa (`src/scene/clouds.ts`). Las copas tienen hojas y se mecen con el viento (`src/scene/foliageMaterial.ts`), y el volcán activo echa humo (`src/scene/smoke.ts`). Solo se dibuja la vegetación que queda a la vista. Si el equipo baja de 40 FPS se reduce la resolución, y se recupera cuando va sobrado (`src/scene/quality.ts`).
 
-Para medir el rendimiento, marca «Mostrar FPS» en el panel, pulsa `F` sobre el mapa o añade `?fps` a la dirección, antes de `#`.
+Para medir el rendimiento, marca «Mostrar FPS» en «Pruebas», pulsa `F` sobre el mapa o añade `?fps` a la dirección, antes de `#`.
 
 ## Estaciones y crecidas
 
@@ -74,6 +74,16 @@ Se calculan al generar la isla (`src/gen/seasons.ts`), así que el juego puede u
 - La sabana aguanta el fuego mejor que el bosque cerrado, de corteza fina.
 
 Sin tocarla, la isla se mantiene estable durante siglos, con años secos y algún incendio, cada 20 a 50 años. Al talar o quemar, una ladera suave se recupera en menos de un siglo y una empinada queda marcada. Mientras se elige dónde, el tiempo se para y un círculo enseña lo que se va a tocar; se puede deshacer hasta que pase el año siguiente. Aguas abajo, el río baja primero turbio y después, en la seca, con menos agua; si pierde más de un 40 %, se corta. Las relaciones son reales; las cifras están ajustadas para que se vean en décadas. Las de los animales se contrastaron con estudios sobre [la pérdida de aves en Guam](https://www.nature.com/articles/ncomms14557), [los peces que quedan sin coral](https://pmc.ncbi.nlm.nih.gov/articles/PMC419589) y [los que comen algas en Moorea](https://pmc.ncbi.nlm.nih.gov/articles/PMC3162008). Las del fuego, con estudios sobre [la ceniza y el barbecho](https://ri.conicet.gov.ar/bitstream/11336/15296/1/CONICET_Digital_Nro.18693.pdf), [los incendios en islas del Pacífico](https://people.smu.edu/croos/?p=411) y [la corteza de los árboles](https://scholars.uky.edu/en/publications/tree-topkill-not-mortality-governs-the-dynamics-of-savanna-forest/). Se calcula en el worker, después de enseñar la isla. El ecosistema calcula cuánto bosque queda en cada zona, no árboles sueltos: `src/scene/stands.ts` decide cuáles faltan, y cada uno crece, se mantiene o muere, sin encoger nunca. `src/scene/wildlife.ts` dibuja bandadas y bancos de peces donde el ecosistema dice que los hay: cambia cuántos animales se ven, no su tamaño. `src/gen/explain.ts` cuenta con palabras qué ha cambiado en cada sitio y por qué.
+
+### El paso del tiempo
+
+`src/clock.ts` lleva el calendario. La velocidad se elige con un deslizador, de «1 s = 1 hora» a «1 s = 2,5 años», y solo se pinta lo que dura al menos 2 segundos en pantalla; lo demás sería un parpadeo:
+
+- La marea se ve a 1 hora por segundo; más deprisa, el mar se queda en pleamar.
+- La crecida anual, de mes y medio, hasta 1 semana por segundo. Un año muy seco no la trae.
+- Lluvias y seca, hasta 1 mes por segundo. Más deprisa, la isla amarillea solo en los años muy secos.
+
+El ecosistema se calcula de año en año, al empezar cada uno; a cámara lenta, sus cambios se enseñan en plena seca, que es cuando hay fuegos. En «Pruebas» se puede forzar una estación o una marea.
 
 Cambiar de estación no regenera nada: el material del suelo interpola entre estados.
 
