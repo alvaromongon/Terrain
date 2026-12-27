@@ -102,6 +102,8 @@ export interface LifeState {
   birds: Float32Array<ArrayBuffer>;
   /** Semillas que traen, de 0 a 1. */
   sown: Float32Array<ArrayBuffer>;
+  /** Parte del bosque que son árboles de selva vieja; el resto son pioneros. */
+  elders: Float32Array<ArrayBuffer>;
   /** Murciélagos de la fruta, de 0 a 1. */
   bats: Float32Array<ArrayBuffer>;
   /** Semillas que traen ellos, de 0 a 1. */
@@ -137,6 +139,8 @@ export const fireSurvival = (forest: number) => 0.75 - 0.6 * forest;
 
 /** Barro de más con el que se va el último pez: antes de que muera el coral. */
 const MUD_FISH = 0.02;
+/** Parte de los pioneros que da paso cada año a árboles de selva vieja, si llegan sus semillas: más de un siglo en total. */
+const SUCCESSION = 0.022;
 /** Hasta dónde vuela un murciélago de la fruta en una noche, en celdas y por pasada: varios kilómetros. */
 const NIGHT_FLIGHT = 14;
 /** Hasta dónde llega el abono de una colonia de aves marinas, en celdas y por pasada. */
@@ -162,6 +166,8 @@ const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v
  * - Donde el suelo está desnudo, la lluvia que escurre lo arrastra ladera abajo hasta el mar.
  * - El suelo guarda la humedad de la que viven las plantas.
  * - El bosque avanza desde donde ya lo hay; el pasto ocupa enseguida lo que queda libre.
+ * - Lo que rebrota en un claro son pioneros: crecen deprisa y el viento los tumba con facilidad. A su
+ *   sombra vuelven, en más de un siglo, los árboles de selva vieja, si algún animal trae sus semillas.
  * - El barro que llega al mar enturbia la laguna y ahoga el coral, que tarda una o dos décadas en volver.
  * - Las aves viven del bosque y llevan sus semillas a los claros cercanos.
  * - Los murciélagos de la fruta vuelan mucho más lejos y siembran los claros grandes. Tienen pocas
@@ -190,6 +196,7 @@ export class Ecosystem {
   readonly humus: Float32Array;
   readonly broken: Float32Array;
   readonly scar: Float32Array;
+  readonly elders: Float32Array;
   readonly bats: Float32Array;
   readonly carried: Float32Array;
   readonly seabirds: Float32Array;
@@ -270,6 +277,7 @@ export class Ecosystem {
     this.broken = field();
     this.scar = field();
     this.bleached = field();
+    this.elders = field();
     this.bats = field();
     this.carried = field();
     this.seabirds = field();
@@ -349,6 +357,7 @@ export class Ecosystem {
       this.soil[i] = 1 - 0.9 * ramp(0.15, 1.2, this.slope[i]);
       this.forest[i] = ramp(0.4, 1, this.rain[i]) * this.warmth[i];
       this.roots[i] = this.forest[i];
+      this.elders[i] = 1;
       this.grass[i] = 0.5;
       this.humus[i] = 0.8;
       this.birds[i] = this.forest[i];
@@ -434,11 +443,11 @@ export class Ecosystem {
 
   /** Copia del estado, para enseñarlo o compararlo. */
   state(): LifeState {
-    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish, loam, humus, broken, scar, bleached, bats, carried, seabirds, guano } = this;
+    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish, loam, humus, broken, scar, bleached, elders, bats, carried, seabirds, guano } = this;
     return {
       forest: forest.slice(), grass: grass.slice(), soil: soil.slice(), scorch: scorch.slice(), ash: ash.slice(),
       stream: stream.slice(), silt: silt.slice(), mud: mud.slice(), coral: coral.slice(),
-      birds: birds.slice(), sown: sown.slice(), fish: fish.slice(), loam: loam.slice(), humus: humus.slice(), broken: broken.slice(), scar: scar.slice(), bleached: bleached.slice(), bats: bats.slice(), carried: carried.slice(), seabirds: seabirds.slice(), guano: guano.slice(),
+      birds: birds.slice(), sown: sown.slice(), fish: fish.slice(), loam: loam.slice(), humus: humus.slice(), broken: broken.slice(), scar: scar.slice(), bleached: bleached.slice(), elders: elders.slice(), bats: bats.slice(), carried: carried.slice(), seabirds: seabirds.slice(), guano: guano.slice(),
     } as LifeState;
   }
 
@@ -530,7 +539,7 @@ export class Ecosystem {
 
   /** El viento del ciclón: qué árboles parte y qué coral rompe su oleaje. */
   private gale(cyclone: number): void {
-    const { living, reefs, size: m, forest, broken, fuel, coral, swell, uphill, year, seed } = this;
+    const { living, reefs, size: m, forest, broken, fuel, coral, swell, uphill, elders, year, seed } = this;
     for (const i of living) broken[i] *= 0.55;
     for (const i of reefs) broken[i] *= 0.9;
     if (cyclone === 0) return;
@@ -540,7 +549,8 @@ export class Ecosystem {
     for (const i of living) {
       // Donde la ladera sube con el viento, pega de lleno; detrás del monte, poco.
       const open = cyclone * Math.min(1, Math.max(0.15, 0.55 + 1.2 * (uphill.x[i] * wx + uphill.y[i] * wy)));
-      forest[i] *= 1 - GALE.killed * open;
+      // La madera blanda de los pioneros aguanta peor.
+      forest[i] *= 1 - GALE.killed * open * (1.7 - 0.8 * elders[i]);
       broken[i] = Math.max(broken[i], GALE.snapped * open * Math.min(1, 2 * forest[i]));
       fuel[i] += (1 - fuel[i]) * 0.4 * broken[i];
     }
@@ -736,7 +746,15 @@ export class Ecosystem {
   }
 
   private grow(): void {
-    const { living, size: m, soil, humus, forest, grass, moisture, warmth, rich, seeds, sown, carried, ash, loam, guano } = this;
+    const { living, size: m, soil, humus, forest, grass, moisture, warmth, rich, seeds, sown, carried, ash, loam, guano, elders } = this;
+    // Los árboles viejos de alrededor, de los que caen semillas grandes.
+    for (const i of living) {
+      seeds[i] = (elders[i - 1] * forest[i - 1] + elders[i + 1] * forest[i + 1] + elders[i - m] * forest[i - m] + elders[i + m] * forest[i + m]) / 4;
+    }
+    for (const i of living) {
+      const brought = Math.min(1, 0.05 + 0.6 * seeds[i] + 0.8 * carried[i]);
+      elders[i] += (1 - elders[i]) * SUCCESSION * brought * ramp(0.1, 0.6, forest[i]);
+    }
     for (const i of living) {
       seeds[i] = (forest[i] * 2 + forest[i - 1] + forest[i + 1] + forest[i - m] + forest[i + m]) / 6;
     }
@@ -746,6 +764,11 @@ export class Ecosystem {
       const f = forest[i];
       // Crece si caben más árboles y hay semillas; un año seco mata solo una parte.
       forest[i] = f < room ? f + (room - f) * (0.03 * seeds[i] + 0.055 * sown[i] + 0.012 * carried[i] + 0.001) * (0.4 + 0.6 * humus[i]) * (1 + 0.5 * Math.max(ash[i], loam[i], guano[i])) : f + (room - f) * 0.08;
+      if (forest[i] > f) {
+        // Un claro lo ocupan pioneros; un hueco en la selva, los árboles jóvenes que esperaban a la sombra.
+        const waiting = elders[i] * (0.1 + 0.85 * ramp(0.2, 0.6, f));
+        elders[i] += ((waiting - elders[i]) * (forest[i] - f)) / forest[i];
+      }
       const pasture = ramp(0.02, 0.3, moisture[i]) * ramp(0.02, 0.2, depth) * (1 - 0.9 * forest[i]) * (0.35 + 0.65 * warmth[i]);
       grass[i] += (pasture - grass[i]) * (0.5 + 0.3 * Math.max(ash[i], loam[i], guano[i]));
       ash[i] *= 0.62;

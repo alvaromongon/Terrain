@@ -3,6 +3,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { Scene } from '@babylonjs/core/scene';
 import { ECO_SCALE, fireSurvival, type LifeState } from '../gen/ecosystem';
+import { hash2 } from '../gen/random';
 import { groundLeft, muddiness, murkiness, streamLeft } from '../gen/explain';
 import { TREE_STRIDE, type Island } from '../gen/island';
 import type { LifeChange } from '../gen/worker';
@@ -22,13 +23,13 @@ class Fading {
   private readonly shown: Float32Array;
   private readonly data: Uint8Array;
 
-  /** Un valor inicial por canal: cuatro, o uno solo. */
+  /** Un valor inicial por canal: cuatro que se suavizan entre celdas, o menos, uno por celda. */
   constructor(size: number, start: readonly number[], scene: Scene) {
     const channels = start.length;
     this.data = Uint8Array.from({ length: size * size * channels }, (_, i) => start[i % channels]);
     this.shown = Float32Array.from(this.data);
     this.goal = this.shown.slice();
-    const format = channels === 4 ? Constants.TEXTUREFORMAT_RGBA : Constants.TEXTUREFORMAT_R;
+    const format = channels === 4 ? Constants.TEXTUREFORMAT_RGBA : channels === 2 ? Constants.TEXTUREFORMAT_RG : Constants.TEXTUREFORMAT_R;
     const sampling = channels === 4 ? Texture.BILINEAR_SAMPLINGMODE : Texture.NEAREST_SAMPLINGMODE;
     this.texture = new RawTexture(this.data, size, size, format, scene, false, false, sampling);
     this.texture.wrapU = this.texture.wrapV = Texture.CLAMP_ADDRESSMODE;
@@ -47,7 +48,7 @@ export class LifeMap {
   readonly land: RawTexture;
   /** R agua que queda en la seca, G barro en el río o en el mar, B coral muerto en el mar y limo reciente en tierra, y A ceniza en tierra. */
   readonly water: RawTexture;
-  /** Tamaño de los árboles, por celda de la malla base. */
+  /** R tamaño del árbol y G si es pionero, por celda de la malla base. */
   readonly trees: RawTexture;
   private readonly fades: { land: Fading; water: Fading; trees: Fading };
   /** Celdas con árboles; los que comparten celda viven y mueren juntos. */
@@ -64,7 +65,7 @@ export class LifeMap {
 
   constructor(island: Island, scene: Scene) {
     const size = island.size / ECO_SCALE;
-    this.fades = { land: new Fading(size, [255, 255, 255, 0], scene), water: new Fading(size, [255, 0, 0, 0], scene), trees: new Fading(island.size, [255], scene) };
+    this.fades = { land: new Fading(size, [255, 255, 255, 0], scene), water: new Fading(size, [255, 0, 0, 0], scene), trees: new Fading(island.size, [255, 0], scene) };
     this.trees = this.fades.trees.texture;
     const cells = new Set<number>();
     for (let t = 0; t < island.trees.length; t += TREE_STRIDE) {
@@ -119,7 +120,13 @@ export class LifeMap {
     this.broken = now.broken;
     this.year = year;
     const trees = this.fades.trees.goal;
-    this.stands.size.forEach((v, k) => (trees[this.wooded[k]] = 255 * v));
+    this.stands.size.forEach((v, k) => {
+      const at = around(k);
+      trees[this.wooded[k] * 2] = 255 * v;
+      // Cada árbol tiene su turno para dejar de ser pionero.
+      const old = now.elders[at] / Math.max(0.05, before.elders[at]);
+      trees[this.wooded[k] * 2 + 1] = old < 0.05 + 0.8 * hash2(k, 73) ? 255 : 0;
+    });
     this.left = FADE;
     return before;
   }
