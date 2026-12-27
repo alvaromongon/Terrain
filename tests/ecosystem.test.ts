@@ -113,7 +113,8 @@ describe('alterar la isla', () => {
 
   it('en ladera empinada se pierde suelo, llega barro al mar y la huella dura', () => {
     const [gentle, steep] = [fell(0.1, 100), fell(0.45, 100)];
-    expect(steep.soil).toBeLessThan(gentle.soil - 0.1);
+    // Una sola tala se lleva unos centímetros de un metro de suelo, y un siglo no los devuelve.
+    expect(steep.soil).toBeLessThan(gentle.soil - 0.02);
     expect(steep.forest).toBeLessThan(gentle.forest);
     expect(steep.silt).toBeGreaterThan(1.05);
   });
@@ -130,6 +131,65 @@ describe('alterar la isla', () => {
     const text = explain(before, eco.state(), cell).join('\n');
     expect(text).toMatch(/del bosque/);
     expect(text).toMatch(/del suelo/);
+  });
+});
+
+describe('lo que dicen los datos reales', () => {
+  type Inside = { washed: Float32Array; slope: Float32Array; living: Int32Array };
+  const inside = (eco: Ecosystem) => eco as unknown as Inside;
+  const sum = (f: ArrayLike<number>) => Array.from(f).reduce((a, b) => a + b, 0);
+  const forested = (eco: Ecosystem) => [...inside(eco).living].filter((i) => eco.forest[i] > 0.7);
+
+  it('la lluvia se lleva menos de una décima de milímetro bajo el bosque, y milímetros si queda desnudo', () => {
+    const [wild, bare] = [settled(), settled()];
+    const flat = forested(wild).filter((i) => inside(wild).slope[i] < 0.15);
+    for (const i of flat) bare.forest[i] = bare.grass[i] = 0;
+    wild.step();
+    bare.step();
+    const lost = (eco: Ecosystem) => (1000 * sum(flat.map((i) => inside(eco).washed[i]))) / flat.length;
+    expect(lost(wild)).toBeLessThan(0.1);
+    expect(lost(bare)).toBeGreaterThan(3);
+    expect(lost(bare)).toBeLessThan(25);
+  });
+
+  it('el mantillo vuelve en unas décadas; el suelo, no', () => {
+    const eco = settled();
+    const cells = forested(eco);
+    const soil = sum(cells.map((i) => eco.soil[i]));
+    for (const i of cells) {
+      eco.soil[i] *= 0.7;
+      eco.humus[i] = 0.1;
+    }
+    run(eco, 30);
+    expect(sum(cells.map((i) => eco.humus[i])) / cells.length).toBeGreaterThan(0.85);
+    expect(sum(cells.map((i) => eco.soil[i])) / soil).toBeLessThan(0.72);
+  });
+
+  it('talar una vez no seca los ríos; quemar cada tres años, sí', () => {
+    const [wild, once, burnt] = [settled(), settled(), settled()];
+    for (const i of forested(once)) once.forest[i] *= 0.03;
+    for (let y = 0; y < 20; y++) {
+      if (y % 3 === 0) burnt.disturb('burn', SIZE / 2, SIZE / 2, SIZE);
+      for (const eco of [wild, once, burnt]) eco.step();
+      expect(sum(once.stream) / sum(wild.stream)).toBeGreaterThan(0.93);
+    }
+    expect(sum(burnt.stream) / sum(wild.stream)).toBeLessThan(0.7);
+  });
+
+  it('un arrecife arrasado vuelve en una o dos décadas si el agua está clara', () => {
+    const eco = settled();
+    const reefs = [...eco.fish.keys()].filter((i) => eco.fish[i] > 0);
+    for (const i of reefs) {
+      eco.coral[i] = 0.02;
+      eco.fish[i] = 0.1;
+    }
+    const cover = (years: number) => {
+      run(eco, years);
+      return sum(reefs.map((i) => eco.coral[i])) / reefs.length;
+    };
+    expect(cover(5)).toBeLessThan(0.6);
+    expect(cover(10)).toBeGreaterThan(0.75);
+    expect(cover(5)).toBeGreaterThan(0.85);
   });
 });
 
@@ -318,14 +378,20 @@ describe('aguas abajo', () => {
   const river = [...island.rivers].sort((a, b) => b.cells.length - a.cells.length)[0];
   const land = [...river.cells].filter((c) => island.height[c] > 0);
   const middle = land[land.length >> 1];
+  const spring = land[land.length >> 2];
   /** La isla con la cuenca alta del río más largo talada, y cómo era. */
   const cleared = (years: number) => {
     const eco = settled();
     const before = eco.state();
-    const spring = land[land.length >> 2];
     eco.disturb('fell', spring % SIZE, (spring / SIZE) | 0, 34);
     return { eco, before, last: run(eco, years) };
   };
+  /** Quema cada tres años un círculo durante `years` años. */
+  const burnOften = (eco: Ecosystem, x: number, y: number, r: number, years: number) =>
+    Array.from({ length: years }, (_, year) => {
+      if (year % 3 === 0) eco.disturb('burn', x, y, r);
+      return eco.step();
+    });
 
   it('sin tocarla, ni barro en los ríos ni coral perdido', () => {
     const eco = settled();
@@ -336,24 +402,25 @@ describe('aguas abajo', () => {
     expect(muddy.length).toBe(0);
   });
 
-  it('talar arriba enturbia el río y luego le quita agua en la seca', () => {
+  it('talar arriba enturbia el río unos años; quemar una y otra vez le quita el agua de la seca', () => {
     const first = cleared(1);
-    expect(muddiness(first.before, first.eco.state(), middle)).toBeGreaterThan(0.3);
+    expect(muddiness(first.before, first.eco.state(), middle)).toBeGreaterThan(0.2);
     const later = cleared(10);
     const wild = settled();
     run(wild, 10);
-    expect(streamLeft(later.before, later.eco.state(), middle)).toBeLessThan(0.92 * streamLeft(later.before, wild.state(), middle));
+    const usual = streamLeft(later.before, wild.state(), middle);
+    expect(streamLeft(later.before, later.eco.state(), middle)).toBeGreaterThan(0.9 * usual);
+    const burnt = settled();
+    burnOften(burnt, spring % SIZE, (spring / SIZE) | 0, 34, 10);
+    expect(streamLeft(later.before, burnt.state(), middle)).toBeLessThan(0.8 * usual);
     expect(muddiness(later.before, later.eco.state(), middle)).toBeLessThan(muddiness(first.before, first.eco.state(), middle));
   });
 
-  it('el barro ahoga coral, y sin barro vuelve despacio', () => {
+  it('el barro de años de quemas ahoga coral, y al parar vuelve en unas décadas', () => {
     const eco = settled();
-    eco.disturb('fell', SIZE / 2, SIZE / 2, SIZE);
-    const coral = run(eco, 150).map((y) => y.coral);
-    const worst = Math.min(...coral);
-    expect(worst).toBeLessThan(0.97);
-    expect(coral[149]).toBeGreaterThan(worst);
-    expect(coral.indexOf(worst)).toBeLessThan(60);
+    const worst = Math.min(...burnOften(eco, SIZE / 2, SIZE / 2, SIZE, 20).map((y) => y.coral));
+    expect(worst).toBeLessThan(0.95);
+    expect(run(eco, 50)[49].coral).toBeGreaterThan(0.97);
     for (const v of eco.coral) if (!(v >= 0 && v <= 1)) throw new Error(String(v));
   });
 

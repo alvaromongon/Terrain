@@ -57,6 +57,12 @@ export function wildlife(before: LifeState, now: LifeState, cell: number): strin
 }
 
 /** Celda del ecosistema en la que cae una de la malla base. */
+/** Cuánto vale la tierra de una celda respecto al año 0: cuentan la profundidad y el mantillo. */
+export function groundLeft(before: LifeState, now: LifeState, at: number): number {
+  const left = (field: 'soil' | 'humus') => (before[field][at] > 0.05 ? Math.min(1, now[field][at] / before[field][at]) : 1);
+  return left('soil') * left('humus');
+}
+
 function lifeCell(state: LifeState, cell: number): number {
   const n = Math.sqrt(state.stream.length);
   return ((((cell / n) | 0) / ECO_SCALE) | 0) * (n / ECO_SCALE) + (((cell % n) / ECO_SCALE) | 0);
@@ -83,7 +89,8 @@ export function explain(before: LifeState, now: LifeState, cell: number): string
       : now.sown[at] > SOWN_FELT ? 'las aves traen semillas del bosque cercano'
       : 'el bosque queda lejos y casi no llegan aves con semillas'}`);
   }
-  if (soilLeft < 0.93) lines.push(`Ha perdido el ${percent(1 - soilLeft)} del suelo: sin plantas que lo sujeten, la lluvia lo arrastra`);
+  if (soilLeft < 0.97) lines.push(`Ha perdido el ${percent(1 - soilLeft)} del suelo: la lluvia lo arrastró y la roca tarda milenios en reponerlo`);
+  if (now.humus[at] < 0.8 * before.humus[at]) lines.push('Tierra empobrecida: le falta mantillo, que las plantas reponen en unas décadas');
 
   // El clic rara vez cae justo en el cauce: cuenta el río más grande de al lado.
   let river = cell;
@@ -99,12 +106,12 @@ export function explain(before: LifeState, now: LifeState, cell: number): string
       // Si a toda la isla le falta agua es el clima; si solo a este río, algo ha pasado arriba.
       const climate = total(now.stream) / total(before.stream);
       lines.push(`${left < DRY_BED ? 'El río se corta en la seca' : `En la seca el río baja con un ${percent(1 - left)} menos de agua`}: ${
-        left < 0.9 * climate ? 'arriba faltan plantas y la lluvia escurre en vez de calar' : 'lleva tiempo lloviendo poco'}`);
+        left < 0.9 * climate ? 'arriba falta mantillo y la lluvia escurre en vez de calar' : 'lleva tiempo lloviendo poco'}`);
     }
     if (muddiness(before, now, river) > 0.15) lines.push('El río baja turbio: arrastra el suelo perdido ladera arriba');
   }
 
   if (murkiness(before, now, at) > 0.15) lines.push('Agua turbia: los ríos traen el suelo que ha perdido la isla');
-  if (now.coral[at] < 0.9) lines.push(`Queda el ${percent(now.coral[at])} del coral: el barro le tapa la luz, y tarda décadas en volver`);
+  if (now.coral[at] < 0.9) lines.push(`Queda el ${percent(now.coral[at])} del coral: el barro le tapa la luz, y tarda una o dos décadas en volver`);
   return lines;
 }
