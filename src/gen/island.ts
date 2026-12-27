@@ -1,7 +1,7 @@
 import { BIOMES, Biome, classify, type RainBands } from './biomes';
 import { accumulate, buildRiverField, computeDrainage, erode, RIVER_CURRENT_SCALE, riverDistance, shapeRivers, traceRivers, type River, type RiverField } from './hydrology';
 import { buildSeaFloor, findLandings } from './sea';
-import { floodRisk, markPermanent } from './seasons';
+import { FLOOD_RARE, FLOOD_YEARLY, floodRisk, markPermanent } from './seasons';
 import { findBasins, type Basins } from './basins';
 import { soilFertility } from './soil';
 import { ashAt, carveCrater, coneHeight, oldLavaAt, placeVolcanoes, shieldUplift, volcanismOf, type Volcanism, type Volcano } from './volcanoes';
@@ -82,14 +82,15 @@ export function generateIsland(seed: number, size = 512): Island {
   markPermanent(rivers, rain, net);
   shapeRivers(rivers, height, size, seed);
   const flood = floodRisk(height, flow, rivers, net, size);
+  const { reef, swell } = buildSeaFloor(seed, height, flow, rivers, size);
+  growMangrove({ height, rain, bands, biome, flood, swell }, size);
   const fertility = soilFertility({ height, rain, bands, biome, flood, volcanoes }, size);
   const basins = findBasins(biome, net, size);
-  const { reef, swell } = buildSeaFloor(seed, height, flow, rivers, size);
   const landing = findLandings({ height, size });
   const { distance: riverField, current: riverCurrent } = buildRiverField(rivers, size);
   const trees = plantTrees(seed, height, biome, { distance: riverField, current: riverCurrent }, size);
   const colorSize = size * 2;
-  const color = paintGround(seed, height, rain, reef, volcanoes, bands, size, colorSize);
+  const color = paintGround(seed, height, rain, reef, biome, volcanoes, bands, size, colorSize);
   return { seed, size, height, volcanism: volcanismOf(seed), volcanoes, rain, biome, flow, receiver: net.receiver, rivers, riverField, riverCurrent, flood, fertility, ...basins, reef, swell, landing, trees, color, colorSize };
 }
 
@@ -230,6 +231,35 @@ export function sample(grid: Float32Array, n: number, x: number, y: number): num
   );
 }
 
+/** Altura hasta la que llega el manglar: la orilla más baja, que cubre la marea. */
+const TIDAL = 0.003;
+/** Oleaje a partir del que no arraiga. */
+const CALM = 0.3;
+/** Hasta dónde entra, en celdas de una malla de 256: desde la laguna, y río arriba por un estuario. */
+const TIDE_REACH = { lagoon: 2, estuary: 4 };
+
+/** El manglar crece donde la marea entra sin olas, en la laguna o en un estuario, y llega agua dulce, de un río o de mucha lluvia. */
+function growMangrove(
+  { height, rain, bands, biome, flood, swell }: Pick<Island, 'height' | 'rain' | 'biome' | 'flood' | 'swell'> & { bands: RainBands },
+  n: number,
+): void {
+  for (let i = 0; i < biome.length; i++) {
+    if (height[i] <= 0 || height[i] > TIDAL || biome[i] === Biome.Lava) continue;
+    if (flood[i] > FLOOD_RARE && rain[i] < bands.wet) continue;
+    // En un estuario el propio cauce lo resguarda.
+    const estuary = flood[i] <= FLOOD_YEARLY;
+    const reach = Math.round((n / 256) * TIDE_REACH[estuary ? 'estuary' : 'lagoon']);
+    let sheltered = false;
+    for (let dy = -reach; dy <= reach; dy++) {
+      for (let dx = -reach; dx <= reach; dx++) {
+        const j = i + dy * n + dx;
+        if (height[j] <= 0 && (estuary || swell[j] < CALM)) sheltered = true;
+      }
+    }
+    if (sheltered) biome[i] = Biome.Mangrove;
+  }
+}
+
 function plantTrees(
   seed: number,
   height: Float32Array,
@@ -263,14 +293,22 @@ function plantTrees(
       const at = (Math.round(y * RIVER_CURRENT_SCALE) * n * RIVER_CURRENT_SCALE + Math.round(x * RIVER_CURRENT_SCALE)) * 4;
       const beside = b !== Biome.Beach && bank > 0.8 && bank < 1.9;
       const riverside = beside && river.current[at] > 127;
+      if (b === Biome.Mangrove) chance = 1;
       if (beside) chance = Math.max(chance, riverside ? 0.42 : 0.24);
       if (roll > chance) continue;
       const h = height[i];
       let kind = Tree.Broadleaf;
-      if (b === Biome.Beach || (h < 0.035 && tint < 0.6 && b !== Biome.Arid)) kind = Tree.Palm;
+      if (b === Biome.Mangrove) kind = Tree.Broadleaf;
+      else if (b === Biome.Beach || (h < 0.035 && tint < 0.6 && b !== Biome.Arid)) kind = Tree.Palm;
       else if (!riverside && (b === Biome.Arid || b === Biome.Savanna)) kind = Tree.Acacia;
       else if (b === Biome.Alpine || (b === Biome.MontaneForest && tint < 0.7)) kind = Tree.Conifer;
-      trees.push(x, y, kind, 0.7 + 0.6 * size, tint);
+      trees.push(x, y, kind, (0.7 + 0.6 * size) * (b === Biome.Mangrove ? 0.85 : 1), tint);
+      // Un manglar es una maraña: cada árbol tiene otros pegados, si caen también en él.
+      for (let k = 0; b === Biome.Mangrove && k < 3; k++) {
+        const [mx, my] = [x + (hash2(i, 91 + k) - 0.5) * 1.8 * step, y + (hash2(i, 95 + k) - 0.5) * 1.8 * step];
+        if (biome[(my | 0) * n + (mx | 0)] !== Biome.Mangrove || riverDistance(river.distance, n, mx, my) < 0.35) continue;
+        trees.push(mx, my, Tree.Broadleaf, 0.5 + 0.4 * hash2(i, 99 + k), tint);
+      }
     }
   }
   return Float32Array.from(trees);
@@ -281,6 +319,7 @@ function paintGround(
   height: Float32Array,
   rain: Float32Array,
   reef: Float32Array,
+  biome: Uint8Array,
   volcanoes: Volcano[],
   bands: RainBands,
   n: number,
@@ -309,7 +348,8 @@ function paintGround(
       const jitter = 5 * mottle(x * 0.11, y * 0.11);
       const jx = x + (hash2(cell, 1) - 0.5) * 5 + jitter;
       const jy = y + (hash2(cell, 2) - 0.5) * 5 + jitter;
-      const b = classify(
+      const swamp = h > 0 && biome[Math.round(Math.min(n - 1, Math.max(0, y + (hash2(cell, 2) - 0.5) * 1.2))) * n + Math.round(Math.min(n - 1, Math.max(0, x + (hash2(cell, 1) - 0.5) * 1.2)))] === Biome.Mangrove;
+      const b = swamp ? Biome.Mangrove : classify(
         h > 0 ? h * (0.94 + 0.12 * hash2(cell, 3)) : h,
         sample(rain, n, jx, jy),
         bands,

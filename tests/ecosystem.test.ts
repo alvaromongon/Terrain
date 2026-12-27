@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { Biome } from '../src/gen/biomes';
+import { FLOOD_YEARLY } from '../src/gen/seasons';
 import { Ecosystem, fireSurvival, ECO_SCALE, VERY_DRY, type LifeState, type Year } from '../src/gen/ecosystem';
 import { explain, muddiness, streamLeft, wildlife } from '../src/gen/explain';
 import { generateIsland } from '../src/gen/island';
@@ -158,7 +160,8 @@ describe('lo que dicen los datos reales', () => {
 
   it('el mantillo vuelve en unas décadas; el suelo, no', () => {
     const eco = settled();
-    const cells = forested(eco);
+    // En el manglar lo repone el barro que atrapa.
+    const cells = forested(eco).filter((i) => eco.mangrove[i] === 0);
     const soil = sum(cells.map((i) => eco.soil[i]));
     for (const i of cells) {
       eco.soil[i] *= 0.7;
@@ -481,6 +484,67 @@ describe('sucesión', () => {
     run(eco, 10);
     run(calm, 10);
     expect(at(eco.state(), 'elders', wild) / at(calm.state(), 'elders', wild)).toBeGreaterThan(0.9);
+  });
+});
+
+describe('manglar y cangrejos', () => {
+  const swamp = (eco: Ecosystem) => [...eco.mangrove.keys()].filter((i) => eco.mangrove[i] > 0);
+  const share = (eco: Ecosystem, before: LifeState) => at(eco.state(), 'forest', swamp(eco)) / at(before, 'forest', swamp(eco));
+
+  it('crece en la orilla baja, y en calma o junto a un río', () => {
+    for (const { biome, height, swell, flood, size } of islands) {
+      const cells = [...biome.keys()].filter((i) => biome[i] === Biome.Mangrove);
+      expect(cells.length).toBeGreaterThan(20);
+      for (const i of cells) {
+        expect(height[i]).toBeLessThan(0.0031);
+        const calm = [-2, -1, 0, 1, 2].some((dy) => [-2, -1, 0, 1, 2].some((dx) => height[i + dy * size + dx] <= 0 && swell[i + dy * size + dx] < 0.3));
+        expect(calm || flood[i] <= FLOOD_YEARLY).toBe(true);
+      }
+    }
+  });
+
+  it('talado, vuelve en unas décadas; tras un ciclón, en una o dos', () => {
+    const [cut, blown] = [settled(1), settled(1)];
+    const before = cut.state();
+    for (const i of swamp(cut)) cut.forest[i] *= 0.03;
+    blown.step(true, { cyclone: true });
+    expect(share(blown, before)).toBeLessThan(0.9);
+    expect(share(blown, before)).toBeGreaterThan(0.6);
+    for (let y = 0; y < 10; y++) cut.step(false);
+    expect(share(cut, before)).toBeLessThan(0.65);
+    for (let y = 0; y < 25; y++) cut.step(false);
+    expect(share(cut, before)).toBeGreaterThan(0.75);
+  });
+
+  it('sin manglar llega más barro al mar y hay menos peces', () => {
+    const [eco, bare] = [settled(1), settled(1)];
+    const mouth = swamp(bare);
+    const reef = [...eco.fish.keys()].filter((i) => eco.fish[i] > 0 && eco.nursery[i] > 0.5);
+    for (let y = 0; y < 8; y++) {
+      for (const i of mouth) bare.forest[i] = 0;
+      eco.step();
+      bare.step();
+    }
+    expect(sum(bare.mud)).toBeGreaterThan(1.05 * sum(eco.mud));
+    expect(reef.length).toBeGreaterThan(0);
+    expect(at(bare.state(), 'fish', reef)).toBeLessThan(0.95 * at(eco.state(), 'fish', reef));
+  });
+
+  it('los cangrejos viven cerca del mar, y sin ellos el bosque de la costa vuelve antes', () => {
+    const [eco, crabless] = [settled(), settled()];
+    const coast = [...eco.crabs.keys()].filter((i) => eco.crabs[i] > 0.7 && eco.mangrove[i] === 0);
+    expect(coast.length).toBeGreaterThan(20);
+    expect(eco.crabs[eco.sown.indexOf(Math.max(...eco.sown))]).toBeLessThan(0.1);
+    for (const e of [eco, crabless]) for (const i of coast) e.forest[i] *= 0.4;
+    for (let y = 0; y < 8; y++) {
+      crabless.crabs.fill(0);
+      eco.step(false);
+      crabless.step(false);
+    }
+    const [some, none] = [at(eco.state(), 'forest', coast), at(crabless.state(), 'forest', coast)];
+    expect(none).toBeGreaterThan(some);
+    expect(none).toBeLessThan(1.3 * some);
+    expect(wildlife(settled().state(), settled().state(), base(eco.size, coast[0])).join()).toMatch(/cangrejos de tierra/);
   });
 });
 
