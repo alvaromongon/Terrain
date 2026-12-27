@@ -131,6 +131,11 @@ export class LifeMap {
     return before;
   }
 
+  /** Si los árboles de una celda siguen en pie y con su tamaño. */
+  standing(cell: number): boolean {
+    return this.fades.trees.goal[cell * 2] > 245;
+  }
+
   update(dt: number): void {
     if (this.left <= 0) return;
     const step = Math.min(1, dt / this.left);

@@ -51,6 +51,7 @@ Para medir el rendimiento, marca «Mostrar FPS» en «Pruebas», pulsa `F` sobre
 
 Se calculan al generar la isla (`src/gen/seasons.ts`), así que el juego puede usarlas, no solo pintarlas:
 
+- **Desembocaduras** (`src/scene/groundMaterial.ts` y `src/scene/water.ts`): el río toma el color del mar al acercarse, sigue un poco bajo él y deshace las olas a su salida, para que no se vea dónde acaba uno y empieza el otro.
 - **Árboles** (`src/gen/island.ts` y `src/scene/vegetation.ts`): diez especies según el sitio. Mangles con raíces en zancos en la orilla, pandanos y palmeras en la costa, higueras banianas y árboles emergentes en la selva, helechos arborescentes en el bosque nuboso y metrosideros de flor roja en la montaña, como en [los bosques de Tonga y Samoa](https://www.fao.org/4/AD672E/ad672e17.htm). No hay frutales cultivados: los trajo la gente.
 - **Forma de los ríos** (`shapeRivers` en `src/gen/hydrology.ts`): meandros en el llano, anchos variables, nacimientos finos y afluentes que entran a favor de la corriente. El agua fluye río abajo, con el fondo visible en la orilla, piedras en los rápidos y espuma al pie de los saltos y en las confluencias. En las orillas mansas crecen taro y juncos, y los árboles se juntan junto a los cauces, también en los torrentes de la zona seca.
 - **Régimen de los ríos**: cada tramo es permanente o torrente según el agua que su cuenca aporta sin lluvias. Un mismo río puede secarse al cruzar la zona árida.
@@ -74,7 +75,7 @@ Se calculan al generar la isla (`src/gen/seasons.ts`), así que el juego puede u
 - Los murciélagos de la fruta vuelan varios kilómetros cada noche. Tienen pocas crías: tras un ciclón fuerte queda la mitad y tardan décadas en volver a ser muchos.
 - Un claro lo ocupan primero árboles pioneros, de hoja más clara y madera blanda, que el viento tumba con facilidad. El bosque parece hecho en unas décadas, pero los árboles de la selva vieja tardan más de un siglo en volver, y mucho más si nadie trae sus semillas.
 - El manglar crece en la orilla baja y en calma, en la laguna o en los estuarios. Sus raíces frenan parte del barro de los ríos y esconden a los peces jóvenes. Un ciclón lo castiga, pero sus semillas flotan y vuelve en una o dos décadas.
-- Los cangrejos de tierra viven bajo los árboles, cerca del mar. Entierran la hojarasca y se comen los brotes: allí el bosque vuelve algo más despacio.
+- Los cangrejos de tierra viven bajo los árboles, cerca del mar. De cerca se ven en la arena y entre las raíces del manglar, y hay palomas posadas en las copas (`src/scene/critters.ts`); los alevines, en las desembocaduras (`src/scene/wildlife.ts`). Entierran la hojarasca y se comen los brotes: allí el bosque vuelve algo más despacio.
 - Las aves marinas pescan mar adentro y anidan en las laderas de la costa. Su guano abona la tierra y la laguna: junto a una colonia hay más peces y el coral crece antes. Con El Niño más fuerte se marchan casi todas.
 - Los peces viven del coral y del agua clara. El barro los echa antes de matar el coral; cuando vuelven, se comen las algas y ayudan al coral a recuperarse.
 - Las hierbas y ramas secas se acumulan durante décadas; en un año muy seco, un rayo las prende. Lo quemado tarda décadas en poder arder otra vez.

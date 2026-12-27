@@ -68,6 +68,10 @@ const FISH: Kind = {
   bodies: [fish([1, 0.85, 0.15], [1, 0.93, 0.45], [1, 0.75, 0.1]), fish([0.1, 0.55, 0.75], [0.35, 0.95, 0.9], [1, 0.5, 0.45]), fish([0.12, 0.15, 0.3], [0.95, 0.97, 1], [0.95, 0.95, 0.7])],
   triangles: [...Array.from({ length: 8 }, (_, k) => [0, 1 + k, 1 + ((k + 1) % 8)]).flat(), 5, 9, 10, 5, 10, 11],
 };
+/** Alevines y peces pequeños que se crían en agua somera, junto a las desembocaduras. */
+const FRY: Kind = { ...FISH, name: 'fry', least: 0.05, fewest: 7, members: 12, groups: 24, spacing: 2.5, roam: [0.2, 0.45], speed: 0.16, spread: 0.3, size: 0.5, leave: -0.12,
+  bodies: [fish([0.75, 0.86, 0.88], [0.92, 0.98, 1], [0.6, 0.75, 0.8]), fish([0.35, 0.42, 0.3], [0.7, 0.75, 0.55], [0.4, 0.45, 0.3])],
+};
 /** Segundos que tarda un animal en llegar o marcharse. */
 const TRAVEL = 2.5;
 /** Altura de vuelo sobre el suelo: por encima de las copas. */
@@ -229,7 +233,7 @@ class Herd {
 
 /** Bandadas sobre el bosque y bancos de peces en el arrecife, allí donde el ecosistema dice que los hay. */
 export class Wildlife {
-  private herds: { birds: Herd; bats: Herd; seabirds: Herd; fish: Herd } | null = null;
+  private herds: { birds: Herd; bats: Herd; seabirds: Herd; fish: Herd; fry: Herd } | null = null;
 
   constructor(
     private readonly island: Island,
@@ -243,8 +247,9 @@ export class Wildlife {
       const rng = createRng(this.island.seed + 977);
       const make = (kind: Kind, field: Float32Array, fits: (x: number, z: number, roam: number) => boolean) =>
         new Herd(kind, settleGroups(kind, field, this.island.size, rng, fits), rng, this.levels, this.scene);
-      this.herds = { birds: make(BIRDS, state.birds, () => true), bats: make(BATS, state.bats, () => true), seabirds: make(SEABIRDS, state.seabirds, () => true), fish: make(FISH, state.fish, (x, z, roam) => this.deep(x, z, roam)) };
+      this.herds = { birds: make(BIRDS, state.birds, () => true), bats: make(BATS, state.bats, () => true), seabirds: make(SEABIRDS, state.seabirds, () => true), fish: make(FISH, state.fish, (x, z, roam) => this.deep(x, z, roam)), fry: new Herd(FRY, settleFry(this.island, state.fish, rng), rng, this.levels, this.scene) };
     }
+    this.herds.fry.settle(state.fish);
     for (const name of ['birds', 'bats', 'seabirds', 'fish'] as const) this.herds[name].settle(state[name]);
   }
 
@@ -255,7 +260,7 @@ export class Wildlife {
     if (!visible) return;
     const time = performance.now() / 1000;
     const { island } = this;
-    const { birds, bats, seabirds, fish } = this.herds;
+    const { birds, bats, seabirds, fish, fry } = this.herds;
     const overhead = (x: number, z: number, { x: cx, z: cz }: Group) => {
       // Mira alrededor para no meterse en la ladera al girar.
       let top = Math.max(surfaceAt(island, x, z), surfaceAt(island, (x + cx) / 2, (z + cz) / 2));
@@ -264,6 +269,7 @@ export class Wildlife {
     };
     for (const herd of [birds, bats, seabirds]) herd.update(dt, time, overhead);
     fish.update(dt, time, () => seaLevel(tide) - 0.1);
+    fry.update(dt, time, () => seaLevel(tide) - 0.04);
   }
 
   dispose(): void {
@@ -281,6 +287,43 @@ export class Wildlife {
     }
     return true;
   }
+}
+
+/** Celdas del ecosistema a las que puede estar el arrecife del que depende una cría. */
+const REEF_NEARBY = 20;
+
+/** Bancos de alevines: en las desembocaduras, las mayores primero, si hay un arrecife con peces cerca. */
+export function settleFry({ rivers, height, flow, size: n }: Pick<Island, 'rivers' | 'height' | 'flow' | 'size'>, fish: Float32Array, rng: () => number): Group[] {
+  const m = n / ECO_SCALE;
+  const mouths = rivers.map(({ cells }) => ({ end: cells[cells.length - 1], flow: flow[cells[cells.length - 2] ?? cells[0]] }))
+    .filter(({ end }) => height[end] <= 0).sort((a, b) => b.flow - a.flow);
+  const groups: Group[] = [];
+  for (const { end } of mouths) {
+    if (groups.length === FRY.groups) break;
+    const [gx, gy] = [end % n, (end / n) | 0];
+    const [ex, ey] = [(gx / ECO_SCALE) | 0, (gy / ECO_SCALE) | 0];
+    let home = -1;
+    for (let y = Math.max(0, ey - REEF_NEARBY); y <= Math.min(m - 1, ey + REEF_NEARBY); y++) {
+      for (let x = Math.max(0, ex - REEF_NEARBY); x <= Math.min(m - 1, ex + REEF_NEARBY); x++) {
+        if (fish[y * m + x] > (home < 0 ? 0.1 : fish[home])) home = y * m + x;
+      }
+    }
+    if (home < 0) continue;
+    // Lo más cerca posible de la boca que siga cubierto con marea baja.
+    let best: { x: number; y: number; d: number } | null = null;
+    for (let dy = -8; dy <= 8; dy++) {
+      for (let dx = -8; dx <= 8; dx++) {
+        const [x, y, d] = [gx + dx, gy + dy, Math.hypot(dx, dy)];
+        if (x < 3 || y < 3 || x > n - 4 || y > n - 4 || (best && d >= best.d)) continue;
+        if ([[0, 0], [1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]].every(([u, v]) => sample(height, n, x + u, y + v) < -TIDE_RANGE - 0.0015)) best = { x, y, d };
+      }
+    }
+    if (!best) continue;
+    const [x, z] = [toWorldX(best.x, n), toWorldZ(best.y, n)];
+    if (groups.some((g) => Math.hypot(g.x - x, g.z - z) < FRY.spacing)) continue;
+    groups.push({ x, z, home, full: FRY.fewest + Math.floor(rng() * (FRY.members - FRY.fewest + 1)), roam: FRY.roam[0] + rng() * (FRY.roam[1] - FRY.roam[0]), phase: rng() * 6.28, way: rng() < 0.5 ? 1 : -1, y: NaN });
+  }
+  return groups;
 }
 
 /** Reparte los grupos por los mejores sitios, separados entre sí. */
