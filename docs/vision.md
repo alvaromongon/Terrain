@@ -109,7 +109,7 @@ Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests
 
 ## Preguntas abiertas
 
-0. ¿Turnos o tiempo continuo? Idea de Álvaro: que el tiempo corra, se pueda pausar y vaya más despacio al acercarse, para ver vivir a la gente. Ajuste propuesto **[P]**: acercarse frena, pero alejarse nunca pasa de la velocidad elegida. Se probará en el simulador antes de cambiar la spec de la llegada.
+0. ¿Turnos o tiempo continuo? Idea de Álvaro: que el tiempo corra, se pueda pausar y vaya más despacio al acercarse, para ver vivir a la gente. Ajuste propuesto **[P]**: acercarse frena, pero alejarse nunca pasa de la velocidad elegida. Ya se puede probar en el simulador (Pruebas › Frenar al acercarse), antes de cambiar la spec de la llegada.
 1. ¿Se gana solo con la gran canoa, o hay más finales? ¿Cómo se pierde?
 2. ¿La siguiente isla continúa la partida (archipiélago) o es el final?
 3. ¿Los edificios se mantienen o se adaptan a la Polinesia? El tipi no lo es.

@@ -25,6 +25,26 @@ export const PACES: readonly Pace[] = [
 ];
 export const DEFAULT_PACE = 3;
 
+/** Distancia a la que hay que alejarse para pasar de cada velocidad, de la más lenta en adelante; más lejos, sin freno. */
+const BRAKES = [12, 32, 70, 125] as const;
+/** Lo que hay que alejarse de más para soltar el freno: en el límite, la velocidad iría y vendría. */
+const RELEASE = 1.12;
+
+/**
+ * Velocidad con el freno puesto, como posición en `PACES`: de cerca, la que deja ver lo que se mira,
+ * y nunca más de la elegida. `before` es el freno anterior; `limit`, el de ahora.
+ */
+export function braked(chosen: number, reach: number, before: number): { pace: number; limit: number } {
+  const top = PACES.length - 1;
+  const at = (distance: number) => {
+    const step = BRAKES.findIndex((edge) => distance < edge);
+    return step < 0 ? top : step;
+  };
+  // Al alejarse cuenta algo menos de distancia; al acercarse, la que hay.
+  const limit = Math.max(at(reach / RELEASE), Math.min(before, at(reach)));
+  return { pace: Math.min(chosen, limit), limit };
+}
+
 /** Segundos que tiene que durar algo en pantalla para pintarlo: menos sería un parpadeo. */
 const GLIMPSE = 2;
 const visible = (duration: number, { years }: Pace) => duration / years >= GLIMPSE;

@@ -87,6 +87,8 @@ Sin tocarla, la isla se mantiene estable durante siglos, con años secos y algú
 
 El ecosistema se calcula de año en año, al empezar cada uno; a cámara lenta, sus cambios se enseñan en plena seca, que es cuando hay fuegos. En «Pruebas» se puede forzar una estación o una marea.
 
+**Frenar al acercarse**, también en «Pruebas», baja la velocidad según el zoom: con la isla entera, la elegida; después, como mucho 1 mes, 1 semana, 1 día y 1 hora por segundo. Al alejarse vuelve a la elegida y nunca la pasa.
+
 Cambiar de estación no regenera nada: el material del suelo interpola entre estados.
 
 ## Mareas, arrecife y desembarcos
