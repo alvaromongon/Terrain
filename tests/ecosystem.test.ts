@@ -266,6 +266,53 @@ describe('fuego', () => {
   });
 });
 
+describe('crecidas excepcionales', () => {
+  /** La isla con una crecida el primer año, y la misma sin ella. */
+  const flooded = (years: number) => {
+    const [eco, calm] = [settled(), settled()];
+    const before = eco.state();
+    const first = eco.step(true, true);
+    calm.step();
+    run(eco, years - 1);
+    run(calm, years - 1);
+    return { eco, calm, before, first };
+  };
+  const vega = [...islands[0].rivers].flatMap((r) => [...r.cells]).filter((c) => islands[0].height[c] > 0)
+    .map((c) => (((c / SIZE) | 0) / ECO_SCALE | 0) * (SIZE / ECO_SCALE) + (((c % SIZE) / ECO_SCALE) | 0));
+
+  it('llegan más o menos una vez cada cincuenta años', () => {
+    const count = [0, 1, 2, 3].reduce((a, k) => a + run(settled(k), 400).filter((y) => y.greatFlood).length, 0);
+    expect(count).toBeGreaterThan(16);
+    expect(count).toBeLessThan(50);
+  });
+
+  it('arranca árboles junto al río, deja limo y enturbia la laguna', () => {
+    const { eco, calm, before, first } = flooded(1);
+    expect(first.greatFlood).toBe(true);
+    const trees = at(eco.state(), 'forest', vega) / at(calm.state(), 'forest', vega);
+    expect(trees).toBeGreaterThan(0.35);
+    expect(trees).toBeLessThan(0.7);
+    expect(sum(eco.mud)).toBeGreaterThan(1.5 * sum(calm.mud));
+    const wet = vega.find((i) => eco.loam[i] > 0.9)!;
+    expect(explain(before, eco.state(), base(eco.size, wet)).join()).toMatch(/dejó limo/);
+  });
+
+  it('la isla se repone: en una generación vuelve el bosque y el limo se gasta', () => {
+    const { eco, calm } = flooded(30);
+    expect(sum(eco.forest) / sum(calm.forest)).toBeGreaterThan(0.97);
+    expect(Math.max(...vega.map((i) => eco.loam[i]))).toBeLessThan(0.15);
+    expect(sum(eco.coral) / sum(calm.coral)).toBeGreaterThan(0.99);
+  });
+
+  it('una vega que ha perdido el suelo lo recupera antes', () => {
+    const [eco, calm] = [settled(), settled()];
+    for (const e of [eco, calm]) for (const i of vega) e.soil[i] *= 0.4;
+    eco.step(true, true);
+    calm.step();
+    expect(at(eco.state(), 'soil', vega)).toBeGreaterThan(1.15 * at(calm.state(), 'soil', vega));
+  });
+});
+
 describe('aguas abajo', () => {
   const [island] = islands;
   const river = [...island.rivers].sort((a, b) => b.cells.length - a.cells.length)[0];

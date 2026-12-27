@@ -154,8 +154,8 @@ export class IslandView {
       this.season[key] += Math.min(step, Math.max(-step, gap));
     }
     // El temporal tapa el sol.
-    this.lights.sun.intensity = 0.95 - 0.4 * this.season.flood;
-    this.lights.sky.intensity = 0.72 - 0.06 * this.season.flood;
+    this.lights.sun.intensity = 0.95 - 0.4 * Math.min(1, this.season.flood);
+    this.lights.sky.intensity = 0.72 - 0.06 * Math.min(1, this.season.flood);
   }
 
   receive(chunk: ChunkMessage): void {

@@ -8,7 +8,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { Scene } from '@babylonjs/core/scene';
-import { ASH_BOOST, DRY_BED } from '../gen/explain';
+import { ASH_BOOST, LOAM_BOOST, DRY_BED } from '../gen/explain';
 import { FLOOD_RARE, FLOOD_SAFE, FLOOD_YEARLY } from '../gen/seasons';
 import { RIVER_CURRENT_SCALE, RIVER_FIELD_REACH, RIVER_FIELD_SCALE } from '../gen/hydrology';
 import type { Island } from '../gen/island';
@@ -119,7 +119,12 @@ ${shoreGlsl(this.size)}`,
 
         // Agua que queda en la seca, barro y coral muerto, que pierde el color.
         vec4 wetLife = texture2D(waterLife, (vec2(gp.x, 0.0 - gp.y) / ${world} + 0.5));
-        baseColor.rgb = mix(baseColor.rgb, vec3(0.78, 0.76, 0.70) * (0.7 + 0.6 * fine.b), smoothstep(0.05, 0.7, wetLife.b) * 0.8);
+        float onLand = step(0.0, vPositionW.y);
+        baseColor.rgb = mix(baseColor.rgb, vec3(0.78, 0.76, 0.70) * (0.7 + 0.6 * fine.b), smoothstep(0.05, 0.7, wetLife.b) * 0.8 * (1.0 - onLand));
+        // Limo de una crecida excepcional: primero barro a la vista, luego un verde más vivo.
+        float loam = wetLife.b * onLand;
+        baseColor.rgb = mix(baseColor.rgb, vec3(0.34, 0.58, 0.20) * (0.75 + 0.5 * tone), smoothstep(0.1, 0.5, loam) * 0.45 * leafy);
+        baseColor.rgb = mix(baseColor.rgb, vec3(0.47, 0.37, 0.25) * (0.8 + 0.4 * fine.b), smoothstep(0.5, 0.95, loam + patchy * 0.4) * 0.85);
 
         // Playa: arena clara junto a la orilla, con el borde irregular y sin tapar roca, lava ni manglar.
         float shoreAbove = vPositionW.y - coastState.x;
@@ -188,7 +193,7 @@ ${shoreGlsl(this.size)}`,
         float deep = smoothstep(0.0, 0.85, -edge / halfWidth) * smoothstep(0.05, 0.6, halfWidth);
         float graze = 1.0 - abs(normalize(vEyePosition.xyz - vPositionW).y);
         vec3 stream = mix(vec3(0.24, 0.52, 0.47), vec3(0.05, 0.33, 0.39), deep);
-        stream = mix(stream, mix(vec3(0.44, 0.29, 0.14), vec3(0.64, 0.47, 0.26), flow), max(flood * 0.75, wetLife.g * 0.9));
+        stream = mix(stream, mix(vec3(0.44, 0.29, 0.14), vec3(0.64, 0.47, 0.26), flow), max(min(flood, 1.0) * 0.75, wetLife.g * 0.9));
         stream = mix(stream, vec3(0.60, 0.76, 0.84), clamp(0.04 + 0.4 * graze * graze + (flow - 0.47) * 0.8 * close, 0.0, 0.6));
         // Espuma: vetas blancas en los rápidos y un hilo donde el agua roza la orilla.
         float lace = smoothstep(0.60 - 0.12 * steep, 0.78 - 0.10 * steep, flow + (fine.b - 0.5) * 0.12);
@@ -210,7 +215,7 @@ ${shoreGlsl(this.size)}`,
         blur = clamp(fwidth(height), 0.02, 0.4) * 0.7;
         }
         if (flood > 0.001) {
-        float level = flood * ${FLOOD_YEARLY.toFixed(1)} * 1.02 - 0.45 * (1.0 - flood);
+        float level = flood * ${FLOOD_YEARLY.toFixed(1)} * 1.02 - 0.45 * max(0.0, 1.0 - flood);
         float ragged = height + (fine.b - 0.5) * 0.3 * close;
         flooded = (1.0 - smoothstep(level - blur, level + blur, ragged)) * shore;
         // Agua turbia y casi quieta: refleja más cielo cuanto más rasante se mira.
@@ -241,7 +246,7 @@ ${shoreGlsl(this.size)}`,
 
         // Capa de suelo: de claro a oscuro cuanto mejor es la tierra; la excelente, además, punteada.
         if (coastState.w > 0.001) {
-        float worth = texture2D(landingMap, (cell + 0.5) / ${n}).a * life.b * (1.0 + ${ASH_BOOST.toFixed(2)} * wetLife.a);
+        float worth = texture2D(landingMap, (cell + 0.5) / ${n}).a * life.b * (1.0 + max(${ASH_BOOST.toFixed(2)} * wetLife.a, ${LOAM_BOOST.toFixed(2)} * loam));
         float soften = clamp(fwidth(worth), 0.004, 0.05);
         vec3 land = vec3(0.50, 0.48, 0.47);
         land = mix(land, vec3(0.95, 0.88, 0.70), smoothstep(-soften, soften, worth - ${SOIL_STEPS[0].toFixed(3)}));

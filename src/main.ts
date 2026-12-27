@@ -7,7 +7,7 @@ import { soilLevel, type SoilLevel } from './gen/soil';
 import { fineAshAt, oldLavaAt, type Volcanism } from './gen/volcanoes';
 import { FLOOD_YEARLY, floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
 import { ECO_SCALE, type Disturbance, type LifeState } from './gen/ecosystem';
-import { ASH_BOOST, DRY_BED, explain, wildlife, streamLeft } from './gen/explain';
+import { ASH_BOOST, DRY_BED, explain, LOAM_BOOST, LOAM_FELT, wildlife, streamLeft } from './gen/explain';
 import { Clock, dateAt, DEFAULT_PACE, PACES, seasonAt, tideAt, weatherAt } from './clock';
 import { islandName } from './names';
 import { IslandView } from './scene/view';
@@ -85,6 +85,9 @@ let waiting = false;
 let outcome: LifeMessage | null = null;
 /** Lluvia del año en curso; 1, lo normal. */
 let rain = 1;
+/** Si este año trae una crecida excepcional, y si se ha pedido una para el que viene. */
+let great = false;
+let provoked = false;
 /** Lo que ha pasado este año. */
 let event = '';
 
@@ -95,6 +98,10 @@ function reveal(): void {
   if (!outcome) return;
   const life = outcome;
   outcome = null;
+  if (life.report?.greatFlood) {
+    event = 'crecida excepcional';
+    notify(`Año ${life.year}: crecida excepcional`);
+  }
   showLife(life);
 }
 
@@ -104,20 +111,39 @@ function tick(dt: number): void {
     // A cámara lenta puede cambiarse de velocidad con un año aún sin enseñar.
     reveal();
     event = '';
+    great = false;
     waiting = true;
-    ask({ type: 'year' });
+    ask({ type: 'year', greatFlood: provoked });
+    provoke(false);
   }
-  if (clock.reckoned) reveal();
+  if (clock.reckoned || (great && clock.flooded)) reveal();
   const { time, pace } = clock;
   const season = forced('season');
-  const weather = season ? { dry: Number(season === 'dry'), flood: Number(season === 'flood') } : weatherAt(time, rain, pace);
+  const weather = season ? { dry: Number(season === 'dry'), flood: Number(season === 'flood') } : weatherAt(time, rain, pace, great);
   const tide = forced('tide');
   view!.setWeather(weather.dry, weather.flood, tide ? Number(tide) : tideAt(time, pace));
   if (!origin) return;
   const now = playing || time > 0 ? seasonAt(time, rain, pace) : null;
-  const text = [dateAt(time, pace), ...(now && !(now === 'dry' && event.startsWith('muy seco')) ? [SEASON_TEXT[now]] : []), ...(event ? [event] : [])].join(' · ');
+  const text = [dateAt(time, pace), ...(now && !(now === 'dry' && event.startsWith('muy seco')) && !(now === 'flood' && great) ? [SEASON_TEXT[now]] : []), ...(event ? [event] : [])].join(' · ');
   if (news.textContent !== text) news.textContent = text;
 }
+
+const notice = $('notice');
+let noticeEnd = 0;
+/** Avisa de algo que, a esta velocidad, podría pasar sin verse. */
+function notify(text: string): void {
+  notice.textContent = text;
+  notice.hidden = false;
+  clearTimeout(noticeEnd);
+  noticeEnd = window.setTimeout(() => (notice.hidden = true), 6000);
+}
+
+/** Pide, o deja de pedir, una crecida excepcional para el año que viene. */
+function provoke(on: boolean): void {
+  provoked = on;
+  $('provoke').setAttribute('aria-pressed', String(on));
+}
+$('provoke').addEventListener('click', () => provoke(!provoked));
 
 function setPlaying(on: boolean): void {
   playing = on;
@@ -156,6 +182,9 @@ function resetYears(): void {
   outcome = null;
   clock.time = 0;
   rain = 1;
+  great = false;
+  provoke(false);
+  notice.hidden = true;
   event = '';
   resume = false;
   undo.disabled = true;
@@ -176,7 +205,8 @@ function receiveLife(message: LifeMessage): void {
   if (message.change === 'year') {
     waiting = false;
     rain = message.report!.rain;
-    event = rain < 0.65 ? 'muy seco' : rain > 1.1 ? 'lluvioso' : '';
+    great = message.report!.greatFlood;
+    event = great ? '' : rain < 0.65 ? 'muy seco' : rain > 1.1 ? 'lluvioso' : '';
     outcome = message;
   } else showLife(message);
 }
@@ -298,11 +328,12 @@ function soilLeft(cell: number): number {
 
 /** Calidad de la tierra y, si es buena, a qué se debe. */
 function soilReport({ fertility, flood, volcanoes, size }: Island, cell: number): string {
-  const level = soilLevel(Math.min(1, fertility[cell] * soilLeft(cell) * (1 + ASH_BOOST * (life?.ash[lifeCell(island!, cell)] ?? 0))));
+  const at = lifeCell(island!, cell);
+  const level = soilLevel(Math.min(1, fertility[cell] * soilLeft(cell) * (1 + Math.max(ASH_BOOST * (life?.ash[at] ?? 0), LOAM_BOOST * (life?.loam[at] ?? 0)))));
   const [x, y] = [(cell % size) / size, ((cell / size) | 0) / size];
   const reasons = [
     ...(oldLavaAt(volcanoes, x, y) > 0.4 ? ['lava antigua'] : fineAshAt(volcanoes, x, y) > 0.35 ? ['ceniza volcánica'] : []),
-    ...(flood[cell] < FLOOD_YEARLY ? ['limo de las crecidas'] : []),
+    ...(flood[cell] < FLOOD_YEARLY || (life?.loam[at] ?? 0) > LOAM_FELT ? ['limo de las crecidas'] : []),
   ];
   return SOIL_TEXT[level] + (level !== 'none' && level !== 'poor' && reasons.length ? `: ${reasons.join(' y ')}` : '');
 }
