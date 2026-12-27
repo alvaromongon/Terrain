@@ -81,7 +81,7 @@ button:disabled { opacity: .55; cursor: default; }
 .label.wind i { display: block; width: 46px; height: 14px; margin: 0 auto 6px; background: currentColor; clip-path: polygon(0 40%, 70% 40%, 70% 0, 100% 50%, 70% 100%, 70% 60%, 0 60%); }
 .label.river { color: #d3f0f7; font-style: italic; font-weight: 400; font-size: 14px; }
 #meter {
-  position: fixed; left: 24px; bottom: 280px; padding: 6px 10px; border-radius: 6px;
+  position: fixed; left: 24px; bottom: 300px; padding: 6px 10px; border-radius: 6px;
   background: rgb(16 40 47 / .8); color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; pointer-events: none;
 }
 
@@ -116,8 +116,8 @@ body[data-tool]::after { content: ''; position: fixed; inset: 0; border: 5px sol
   border-radius: 8px; background: rgb(14 58 74 / .92); color: #fff; font-weight: 600; white-space: nowrap; pointer-events: none;
 }
 #notice[hidden] { display: none; }
-#provoke { width: 100%; margin-top: 8px; }
-#provoke[aria-pressed="true"] { background: #1f6f87; color: #fff; }
+.provoke { width: 100%; margin-top: 8px; }
+.provoke[aria-pressed="true"] { background: #1f6f87; color: #fff; }
 #mode {
   position: fixed; left: 24px; bottom: calc(max(20px, env(safe-area-inset-bottom)) + 260px); z-index: 1;
   display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; white-space: nowrap;
@@ -213,7 +213,7 @@ body[data-tool]::after { content: ''; position: fixed; inset: 0; border: 5px sol
   #info { left: var(--edge); right: var(--edge); bottom: calc(var(--bottom) + var(--bar) + 8px); max-width: 460px; }
   /* Debajo del nombre de la isla. */
   #notice { top: 88px; }
-  #meter { left: var(--edge); bottom: calc(var(--bottom) + var(--bar) + 52px); }
+  #meter { left: var(--edge); bottom: calc(var(--bottom) + var(--bar) + 72px); }
   body[data-tool] #meter { bottom: calc(var(--bottom) + var(--bar) + 72px); }
 }
 /* En horizontal sobra ancho: la barra no necesita ocuparlo todo. */

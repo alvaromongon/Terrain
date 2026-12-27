@@ -6,7 +6,7 @@ import type { LifeMessage, WorkerRequest, WorkerResponse } from './gen/worker';
 import { soilLevel, type SoilLevel } from './gen/soil';
 import { fineAshAt, oldLavaAt, type Volcanism } from './gen/volcanoes';
 import { FLOOD_YEARLY, floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
-import { ECO_SCALE, type Disturbance, type LifeState } from './gen/ecosystem';
+import { ECO_SCALE, type Asked, type Disturbance, type LifeState } from './gen/ecosystem';
 import { groundLeft, ASH_BOOST, DRY_BED, explain, LOAM_BOOST, LOAM_FELT, wildlife, streamLeft } from './gen/explain';
 import { braked, Clock, dateAt, DEFAULT_PACE, PACES, seasonAt, tideAt, weatherAt } from './clock';
 import { islandName } from './names';
@@ -85,9 +85,10 @@ let waiting = false;
 let outcome: LifeMessage | null = null;
 /** Lluvia del año en curso; 1, lo normal. */
 let rain = 1;
-/** Si este año trae una crecida excepcional, y si se ha pedido una para el que viene. */
+/** Si este año trae una crecida excepcional, si trae algún gran temporal, y los pedidos para el que viene. */
 let great = false;
-let provoked = false;
+let storm = false;
+let asked: Asked = {};
 /** Lo que ha pasado este año. */
 let event = '';
 
@@ -98,9 +99,10 @@ function reveal(): void {
   if (!outcome) return;
   const life = outcome;
   outcome = null;
-  if (life.report?.greatFlood) {
-    event = 'crecida excepcional';
-    notify(`Año ${life.year}: crecida excepcional`);
+  const { cyclone = 0, greatFlood = false } = life.report ?? {};
+  if (cyclone || greatFlood) {
+    event = [...(cyclone ? [cyclone > 0.75 ? 'ciclón muy fuerte' : 'ciclón'] : []), ...(greatFlood ? ['crecida excepcional'] : [])].join(' y ');
+    notify(`Año ${life.year}: ${event}`);
   }
   showLife(life);
 }
@@ -139,12 +141,12 @@ function tick(dt: number): void {
     // A cámara lenta puede cambiarse de velocidad con un año aún sin enseñar.
     reveal();
     event = '';
-    great = false;
+    great = storm = false;
     waiting = true;
-    ask({ type: 'year', greatFlood: provoked });
-    provoke(false);
+    ask({ type: 'year', asked });
+    provoke({});
   }
-  if (clock.reckoned || (great && clock.flooded)) reveal();
+  if (clock.reckoned || (storm && clock.flooded)) reveal();
   const { time, pace } = clock;
   const season = forced('season');
   const weather = season ? { dry: Number(season === 'dry'), flood: Number(season === 'flood') } : weatherAt(time, rain, pace, great);
@@ -166,12 +168,14 @@ function notify(text: string): void {
   noticeEnd = window.setTimeout(() => (notice.hidden = true), 6000);
 }
 
-/** Pide, o deja de pedir, una crecida excepcional para el año que viene. */
-function provoke(on: boolean): void {
-  provoked = on;
-  $('provoke').setAttribute('aria-pressed', String(on));
+/** Cambia los temporales pedidos para el año que viene. */
+const provokers = document.querySelectorAll<HTMLButtonElement>('.provoke');
+const stormOf = (button: HTMLButtonElement) => button.dataset.storm as keyof Asked;
+function provoke(next: Asked): void {
+  asked = next;
+  for (const button of provokers) button.setAttribute('aria-pressed', String(Boolean(asked[stormOf(button)])));
 }
-$('provoke').addEventListener('click', () => provoke(!provoked));
+for (const button of provokers) button.addEventListener('click', () => provoke({ ...asked, [stormOf(button)]: !asked[stormOf(button)] }));
 
 function setPlaying(on: boolean): void {
   playing = on;
@@ -210,8 +214,8 @@ function resetYears(): void {
   outcome = null;
   clock.time = 0;
   rain = 1;
-  great = false;
-  provoke(false);
+  great = storm = false;
+  provoke({});
   notice.hidden = true;
   event = '';
   resume = false;
@@ -234,7 +238,8 @@ function receiveLife(message: LifeMessage): void {
     waiting = false;
     rain = message.report!.rain;
     great = message.report!.greatFlood;
-    event = great ? '' : rain < 0.65 ? 'muy seco' : rain > 1.1 ? 'lluvioso' : '';
+    storm = great || message.report!.cyclone > 0;
+    event = storm ? '' : rain < 0.65 ? 'muy seco' : rain > 1.1 ? 'lluvioso' : '';
     outcome = message;
   } else showLife(message);
 }

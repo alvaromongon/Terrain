@@ -29,6 +29,10 @@ export function muddiness(before: LifeState, now: LifeState, cell: number): numb
 export const murkiness = (before: LifeState, now: LifeState, at: number) =>
   Math.min(1, Math.max(0, now.mud[at] - 1.6 * before.mud[at]) / 0.04);
 
+/** Ladera deslizada y árboles o coral rotos a partir de los que se nota. */
+const SCAR_FELT = 0.1;
+const BROKEN_FELT = 0.12;
+
 /** Semillas que traen las aves, a partir de las que un claro se cierra a buen paso. */
 const SOWN_FELT = 0.12;
 
@@ -56,13 +60,13 @@ export function wildlife(before: LifeState, now: LifeState, cell: number): strin
   return lines;
 }
 
-/** Celda del ecosistema en la que cae una de la malla base. */
 /** Cuánto vale la tierra de una celda respecto al año 0: cuentan la profundidad y el mantillo. */
 export function groundLeft(before: LifeState, now: LifeState, at: number): number {
   const left = (field: 'soil' | 'humus') => (before[field][at] > 0.05 ? Math.min(1, now[field][at] / before[field][at]) : 1);
   return left('soil') * left('humus');
 }
 
+/** Celda del ecosistema en la que cae una de la malla base. */
 function lifeCell(state: LifeState, cell: number): number {
   const n = Math.sqrt(state.stream.length);
   return ((((cell / n) | 0) / ECO_SCALE) | 0) * (n / ECO_SCALE) + (((cell % n) / ECO_SCALE) | 0);
@@ -83,6 +87,8 @@ export function explain(before: LifeState, now: LifeState, cell: number): string
   if (now.scorch[at] > 0.15) lines.push('Ha ardido hace poco');
   if (now.ash[at] > ASH_FELT) lines.push('La ceniza abona la tierra, pero solo unos años');
   if (now.loam[at] > LOAM_FELT) lines.push('Una crecida excepcional arrancó árboles y dejó limo, que abona la tierra unos años');
+  if (now.scar[at] > SCAR_FELT) lines.push('Aquí se deslizó la ladera: la lluvia de un temporal empapó la tierra y las raíces no la sujetaron');
+  if (wooded && now.broken[at] > BROKEN_FELT) lines.push('Un ciclón partió muchos árboles; casi todos rebrotan');
   if (forestLeft < 0.85) {
     lines.push(`Queda el ${percent(forestLeft)} del bosque: ${
       soilLeft < 0.6 ? 'sin suelo donde enraizar, apenas vuelve'
@@ -112,6 +118,6 @@ export function explain(before: LifeState, now: LifeState, cell: number): string
   }
 
   if (murkiness(before, now, at) > 0.15) lines.push('Agua turbia: los ríos traen el suelo que ha perdido la isla');
-  if (now.coral[at] < 0.9) lines.push(`Queda el ${percent(now.coral[at])} del coral: el barro le tapa la luz, y tarda una o dos décadas en volver`);
+  if (now.coral[at] < 0.9) lines.push(`Queda el ${percent(now.coral[at])} del coral: ${now.broken[at] > BROKEN_FELT ? 'lo rompió el oleaje de un ciclón' : 'el barro le tapa la luz'}, y tarda una o dos décadas en volver`);
   return lines;
 }

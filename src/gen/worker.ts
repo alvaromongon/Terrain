@@ -1,11 +1,11 @@
 import { buildChunk, CHUNK, chunkVisible, DetailedGround, type ChunkGeometry } from '../scene/chunks';
-import { Ecosystem, type Disturbance, type LifeState, type Year } from './ecosystem';
+import { Ecosystem, type Asked, type Disturbance, type LifeState, type Year } from './ecosystem';
 import { generateIsland, type Island } from './island';
 
 export type WorkerRequest =
   | { type: 'island'; seed: number; size: number }
   | { type: 'chunk'; cx: number; cy: number; level: number }
-  | { type: 'year'; greatFlood?: boolean }
+  | { type: 'year'; asked: Asked }
   | { type: 'disturb'; kind: Disturbance; x: number; y: number; radius: number }
   | { type: 'undo' };
 
@@ -57,7 +57,7 @@ self.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
     return;
   }
   if (data.type === 'year') {
-    tell('year', ecosystem.step(true, data.greatFlood));
+    tell('year', ecosystem.step(true, data.asked));
     return;
   }
   if (data.type === 'disturb') {

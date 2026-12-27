@@ -55,6 +55,7 @@ export class LifeMap {
   private readonly stands: Stands;
   private year = 0;
   private before: LifeState | null = null;
+  private broken?: LifeState['broken'];
   /** De dónde toma cada celda sus valores de agua: una de río de la malla base, o `-1 - celda` de mar; 0 si no hay. */
   private readonly source: Int32Array;
   /** Dónde se ve coral. */
@@ -81,6 +82,7 @@ export class LifeMap {
   /** El primer estado que llega es la referencia, y es lo que devuelve. */
   set(now: LifeState, year: number, change: LifeChange): LifeState {
     this.before ??= now;
+    this.broken ??= now.broken;
     const { before, source, reef } = this;
     const [land, water] = [this.fades.land.goal, this.fades.water.goal];
     // El margen evita que un matorral ralo parpadee por cambios mínimos.
@@ -88,8 +90,10 @@ export class LifeMap {
     for (let i = 0; i < now.soil.length; i++) {
       const cover = (s: LifeState) => Math.min(1, s.forest[i] + s.grass[i]);
       land[i * 4] = left(before.forest[i], now.forest[i], SPARSE);
-      land[i * 4 + 1] = left(cover(before), cover(now), 0.12);
-      land[i * 4 + 2] = 255 * groundLeft(before, now, i);
+      // Una ladera deslizada enseña la tierra viva hasta que la cubre la hierba.
+      const slid = 1 - Math.min(1, 1.6 * now.scar[i]);
+      land[i * 4 + 1] = left(cover(before), cover(now), 0.12) * slid;
+      land[i * 4 + 2] = 255 * groundLeft(before, now, i) * slid;
       land[i * 4 + 3] = 255 * now.scorch[i];
       const from = source[i];
       if (from > 0) water[i * 4] = 255 * Math.min(1, streamLeft(before, now, from));
@@ -109,7 +113,10 @@ export class LifeMap {
       year - this.year,
       (k) => (now.forest[around(k)] + SPARSE) / (before.forest[around(k)] + SPARSE),
       (k) => (now.scorch[around(k)] === 1 ? fireSurvival(before.forest[around(k)]) : 1),
+      // Solo rompe el año en que sopla: después, los árboles partidos rebrotan.
+      (k) => (now.broken[around(k)] > this.broken![around(k)] ? now.broken[around(k)] : 0),
     );
+    this.broken = now.broken;
     this.year = year;
     const trees = this.fades.trees.goal;
     this.stands.size.forEach((v, k) => (trees[this.wooded[k]] = 255 * v));
