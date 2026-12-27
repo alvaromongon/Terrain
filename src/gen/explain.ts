@@ -42,6 +42,9 @@ const GUANO_FELT = 0.3;
 /** Manglar cercano que se nota en los peces. */
 const NURSERY_FELT = 0.4;
 
+/** Algas que se notan sobre el coral muerto. */
+const ALGAE_FELT = 0.15;
+
 const crowd = (v: number, what: string) => (v > 0.65 ? `Muchas ${what}` : v > 0.3 ? `Algunas ${what}` : v > 0.05 ? `Pocas ${what}` : `Sin ${what}`);
 
 /** Qué animales hay en una celda de la malla base y por qué; nada donde nunca los hubo. */
@@ -55,6 +58,12 @@ export function wildlife(before: LifeState, now: LifeState, cell: number): strin
         ? now.forest[at] < 0.35 * before.forest[at] ? 'sin árboles no tienen fruta ni dónde anidar'
           : now.forest[at] < 0.9 * before.forest[at] ? 'van volviendo con los árboles' : 'el bosque está sano y van volviendo'
         : birds > 0.65 ? 'el bosque les da fruta, y ellas llevan sus semillas' : 'hay pocos árboles con fruta'}`);
+  }
+  const [raptors, raptorsThen] = [now.raptors[at], before.raptors[at]];
+  if (raptorsThen > 0.3) {
+    lines.push(`${raptors > 0.7 * raptorsThen ? 'Rapaces: pocas, como siempre; cazan aves y necesitan mucho bosque alrededor'
+      : now.birds[at] > 0.8 * before.birds[at] ? 'Faltan rapaces: ya hay aves que cazar, pero crían despacio y son las últimas en volver'
+      : 'Faltan rapaces: con menos aves que cazar, pasan hambre y se van casi todas'}`);
   }
   const [bats, batsThen] = [now.bats[at], before.bats[at]];
   if (batsThen > 0.3) {
@@ -78,6 +87,13 @@ export function wildlife(before: LifeState, now: LifeState, cell: number): strin
       : murkiness(before, now, at) > 0.15 ? 'el agua turbia los echa'
       : now.coral[at] < 0.85 ? 'con menos coral tienen menos comida y refugio' : 'el agua ya está clara y van volviendo'}`);
   }
+  const [sharks, sharksThen] = [now.sharks[at], before.sharks[at]];
+  if (fishThen > 0.05 && sharksThen > 0.3) {
+    lines.push(sharks > 0.7 * sharksThen ? 'Tiburones y meros: pocos, como siempre; viven de los demás peces'
+      : fish > 0.8 * fishThen ? 'Faltan tiburones y meros: ya hay peces, pero son los últimos en volver'
+      : 'Faltan tiburones y meros: con menos peces que comer, pasan hambre y se van');
+  }
+  if (now.algae[at] > ALGAE_FELT) lines.push('Las algas tapan el coral muerto: faltan peces que se las coman, y así el coral tarda más en volver');
   if (fishThen > 0.05 && now.guano[at] > GUANO_FELT) lines.push('El guano de las aves marinas abona el agua: hay más peces y el coral crece antes');
   if (fishThen > 0.05 && before.nursery[at] > NURSERY_FELT) {
     lines.push(now.nursery[at] > 0.7 * before.nursery[at] ? 'Muchos peces se crían entre las raíces del manglar cercano' : 'Falta manglar donde se críen los peces jóvenes');

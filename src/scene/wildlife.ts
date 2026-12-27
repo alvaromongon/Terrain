@@ -113,6 +113,44 @@ const FISH: Kind = {
 const FRY: Kind = { ...FISH, name: 'fry', least: 0.05, fewest: 7, members: 12, groups: 24, spacing: 2.5, roam: [0.2, 0.45], speed: 0.16, spread: 0.3, size: 0.5, leave: -0.12,
   bodies: [fish([0.75, 0.86, 0.88], [0.92, 0.98, 1], [0.6, 0.75, 0.8]), fish([0.35, 0.42, 0.3], [0.7, 0.75, 0.55], [0.4, 0.45, 0.3])],
 };
+/** Tiburón gris, visto sobre todo desde arriba: cuerpo en huso, aletas del pecho y dorsal, y la cola que lo empuja. */
+const SHARK = (() => {
+  const [back, side, tip]: Rgb[] = [[0.27, 0.31, 0.35], [0.42, 0.47, 0.5], [0.1, 0.11, 0.13]];
+  return winged(
+    // Hocico, lomo, base de la cola, vientre de la cola, punta de la dorsal y las dos de la cola.
+    [[0, 0.01, 0.46, side, 0], [0, 0.05, 0.2, back, 0], [0, 0.05, -0.06, back, 0.1], [0, 0.02, -0.38, back, 0.65], [0, 0.15, -0.08, tip, 0.12], [0, 0.13, -0.56, tip, 1], [0, -0.05, -0.47, tip, 0.9]],
+    [
+      [0.036, 0, 0.41, side, 0], [0.062, 0, 0.24, side, 0], [0.066, 0, 0.06, side, 0], [0.036, 0, -0.18, side, 0.3], [0.014, 0, -0.38, side, 0.65],
+      // Aleta del pecho, la de detrás y el grosor de la cola.
+      [0.21, -0.02, -0.02, tip, 0], [0.085, 0, -0.24, side, 0.4], [0.035, 0.03, -0.54, tip, 1],
+    ],
+    [0, 1, 7, 1, 8, 7, 1, 2, 9, 1, 9, 8, 2, 10, 9, 2, 3, 10, 3, 11, 10, 8, 12, 9, 9, 13, 10, 1, 4, 2, 3, 5, 14, 3, 14, 11, 3, 14, 6],
+  );
+})();
+const SHARKS: Kind = {
+  name: 'sharks', least: 0.25, fewest: 1, members: 2, groups: 9, spacing: 15, roam: [1.6, 3.2], speed: 0.55, spread: 0.9, size: 1.5, leave: -0.3,
+  bodies: [SHARK.body], triangles: SHARK.triangles,
+};
+/** Aguilucho: alas anchas con dedos en la punta, obispillo blanco y cola larga. */
+const HARRIER = (() => {
+  const [brown, light, dark, rump]: Rgb[] = [[0.36, 0.24, 0.15], [0.62, 0.47, 0.32], [0.16, 0.11, 0.08], [0.93, 0.9, 0.84]];
+  return winged(
+    [[0, 0, 0.24, dark, 0], [0, 0.04, 0.13, light, 0], [0, 0.045, -0.02, brown, 0], [0, 0.02, -0.15, rump, 0], [0, 0.005, -0.4, light, 0]],
+    [
+      [0.04, 0, 0.14, light, 0], [0.05, 0, 0, brown, 0], [0.03, 0, -0.15, rump, 0], [0.07, 0, -0.38, dark, 0],
+      [0.04, 0.015, 0.1, brown, 0], [0.04, 0.01, -0.09, light, 0], [0.26, 0.05, 0.14, brown, 0.35], [0.26, 0.035, -0.09, light, 0.35],
+      [0.55, 0.07, 0.07, dark, 0.9], [0.57, 0.065, -0.01, dark, 1], [0.52, 0.06, -0.08, dark, 0.9], [0.45, 0.05, 0.01, brown, 0.7],
+    ],
+    [0, 1, 5, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 4, 8, 3, 8, 7, 9, 11, 12, 9, 12, 10, 11, 13, 16, 11, 16, 12, 16, 14, 12, 12, 14, 15],
+  );
+})();
+const RAPTORS: Kind = {
+  ...BIRDS, name: 'raptors', least: 0.3, fewest: 1, members: 2, groups: 6, spacing: 30, roam: [4, 8], speed: 0.9, spread: 2.2, size: 1.15, leave: 7,
+  // Planean en círculos y casi no baten.
+  wing: { rate: 6, lift: 0.14, glide: 0.97 }, bodies: [HARRIER.body], triangles: HARRIER.triangles,
+};
+/** Vuelan más altas que las demás. */
+const SOARING = 1.4;
 /** Segundos que tarda un animal en llegar o marcharse. */
 const TRAVEL = 2.5;
 /** Altura de vuelo sobre el suelo: por encima de las copas. */
@@ -276,7 +314,7 @@ class Herd {
 
 /** Bandadas sobre el bosque y bancos de peces en el arrecife, allí donde el ecosistema dice que los hay. */
 export class Wildlife {
-  private herds: { birds: Herd; bats: Herd; seabirds: Herd; fish: Herd; fry: Herd } | null = null;
+  private herds: { birds: Herd; bats: Herd; seabirds: Herd; fish: Herd; fry: Herd; sharks: Herd; raptors: Herd } | null = null;
 
   constructor(
     private readonly island: Island,
@@ -290,10 +328,10 @@ export class Wildlife {
       const rng = createRng(this.island.seed + 977);
       const make = (kind: Kind, field: Float32Array, fits: (x: number, z: number, roam: number) => boolean) =>
         new Herd(kind, settleGroups(kind, field, this.island.size, rng, fits), rng, this.levels, this.scene);
-      this.herds = { birds: make(BIRDS, state.birds, () => true), bats: make(BATS, state.bats, () => true), seabirds: make(SEABIRDS, state.seabirds, () => true), fish: make(FISH, state.fish, (x, z, roam) => this.deep(x, z, roam)), fry: new Herd(FRY, settleFry(this.island, state.fish, rng), rng, this.levels, this.scene) };
+      this.herds = { birds: make(BIRDS, state.birds, () => true), bats: make(BATS, state.bats, () => true), seabirds: make(SEABIRDS, state.seabirds, () => true), fish: make(FISH, state.fish, (x, z, roam) => this.deep(x, z, roam)), raptors: make(RAPTORS, state.raptors, () => true), sharks: make(SHARKS, state.sharks, (x, z, roam) => this.deep(x, z, roam)), fry: new Herd(FRY, settleFry(this.island, state.fish, rng), rng, this.levels, this.scene) };
     }
     this.herds.fry.settle(state.fish);
-    for (const name of ['birds', 'bats', 'seabirds', 'fish'] as const) this.herds[name].settle(state[name]);
+    for (const name of ['birds', 'bats', 'seabirds', 'fish', 'raptors', 'sharks'] as const) this.herds[name].settle(state[name]);
   }
 
   update(dt: number, tide: number): void {
@@ -303,7 +341,7 @@ export class Wildlife {
     if (!visible) return;
     const time = performance.now() / 1000;
     const { island } = this;
-    const { birds, bats, seabirds, fish, fry } = this.herds;
+    const { birds, bats, seabirds, fish, fry, sharks, raptors } = this.herds;
     const overhead = (x: number, z: number, { x: cx, z: cz }: Group) => {
       // Mira alrededor para no meterse en la ladera al girar.
       let top = Math.max(surfaceAt(island, x, z), surfaceAt(island, (x + cx) / 2, (z + cz) / 2));
@@ -311,7 +349,9 @@ export class Wildlife {
       return top + CLEARANCE;
     };
     for (const herd of [birds, bats, seabirds]) herd.update(dt, time, overhead);
+    raptors.update(dt, time, (x, z, group) => overhead(x, z, group) + SOARING);
     fish.update(dt, time, () => seaLevel(tide) - 0.1);
+    sharks.update(dt, time, () => seaLevel(tide) - 0.16);
     fry.update(dt, time, () => seaLevel(tide) - 0.04);
   }
 

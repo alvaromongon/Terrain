@@ -120,6 +120,12 @@ export interface LifeState {
   crabs: Float32Array<ArrayBuffer>;
   /** Peces del arrecife, de 0 a 1; fuera de él, 0. */
   fish: Float32Array<ArrayBuffer>;
+  /** Algas que tapan el coral muerto, de 0 a 1. */
+  algae: Float32Array<ArrayBuffer>;
+  /** Tiburones, meros y jureles: los depredadores del arrecife, de 0 a 1. */
+  sharks: Float32Array<ArrayBuffer>;
+  /** Rapaces, de 0 a 1. */
+  raptors: Float32Array<ArrayBuffer>;
 }
 
 /** Temporales que se piden a mano. */
@@ -168,6 +174,16 @@ const GUANO = 8;
 /** Peces que da un arrecife sano: con abono de aves marinas, casi la mitad más que sin él. */
 const plenty = (guano: number, nursery: number) => Math.min(1, (0.68 + 0.32 * guano) * (1 + NURSERY * nursery));
 
+/** Peces con los que apenas quedan algas, y lo que unas algas espesas frenan al coral nuevo. */
+const GRAZED = { from: 0.03, enough: 0.35 };
+const SMOTHER = 0.5;
+/** Hasta dónde busca comida un depredador, en celdas y por pasada. */
+const HUNT = { sharks: 5, raptors: 10 };
+/** Parte de sus presas habituales con la que se va el último depredador, y con la que caben todos. */
+const HUNGER = { none: 0.25, all: 0.95 };
+/** Peces pequeños de más cuando faltan los depredadores. */
+const UNHUNTED = 0.08;
+
 const MAX_UNDO = 12;
 const BARREN: ReadonlySet<number> = new Set([Biome.Ocean, Biome.Beach, Biome.Snow, Biome.Lava]);
 const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v - from) / (to - from)));
@@ -193,7 +209,10 @@ const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v
  *   jóvenes; el viento lo castiga, pero sus semillas flotan y vuelve en una o dos décadas.
  * - Los cangrejos de tierra viven bajo los árboles, cerca del mar, donde crían. Entierran la hojarasca,
  *   que ya no arde, y se comen los brotes: allí el bosque vuelve algo más despacio.
- * - Los peces viven del coral y del agua clara; al comerse las algas, ayudan al coral a volver.
+ * - Los peces viven del coral y del agua clara. Donde muere el coral crecen algas, que no dejan sitio al
+ *   nuevo; los peces se las comen.
+ * - Arriba de la cadena, los tiburones viven de los peces y las rapaces, de las aves. Son pocos y crían
+ *   despacio: si faltan presas caen más que ellas y son los últimos en volver.
  * - La crecida de cada año deja limo en las vegas. Muy de vez en cuando, una excepcional cubre también
  *   lo que las rodea: arranca árboles, lleva barro a la laguna y deja un limo que abona unos años.
  * - Un ciclón mata pocos árboles y parte muchos, sobre todo en las laderas que miran al viento, y
@@ -244,6 +263,12 @@ export class Ecosystem {
   readonly birds: Float32Array;
   readonly sown: Float32Array;
   readonly fish: Float32Array;
+  readonly algae: Float32Array;
+  readonly sharks: Float32Array;
+  readonly raptors: Float32Array;
+  /** Presas que hay alrededor en una isla sana, y depredadores que caben con ellas. */
+  private readonly pantry: Record<'sharks' | 'raptors', { usual: Float32Array; room: Float32Array }>;
+  private readonly prey: Float32Array;
   /** Lo habitual en la isla: contra eso se mide lo que cambia. */
   private readonly normal: { stream: Float32Array; silt: Float32Array; mud: Float32Array };
   /** Agua que guarda el subsuelo y suelta poco a poco. */
@@ -327,6 +352,11 @@ export class Ecosystem {
     this.birds = field();
     this.sown = field();
     this.fish = field();
+    this.algae = field();
+    this.sharks = field();
+    this.raptors = field();
+    this.pantry = { sharks: { usual: field(), room: field() }, raptors: { usual: field(), room: field() } };
+    this.prey = field();
     this.normal = { stream: new Float32Array(n * n), silt: new Float32Array(n * n), mud: field() };
     this.aquifer = field();
     this.washed = field();
@@ -439,6 +469,7 @@ export class Ecosystem {
       ecosystem.coral.fill(1);
       ecosystem.fish.fill(0);
       for (const i of ecosystem.reefs) ecosystem.fish[i] = plenty(ecosystem.guano[i], ecosystem.nursery[i]);
+      ecosystem.stockPredators();
       ecosystem.stream.set(normal.stream);
       ecosystem.silt.set(normal.silt);
       ecosystem.mud.set(normal.mud);
@@ -469,12 +500,14 @@ export class Ecosystem {
     if (downstream) {
       this.runRivers(greatFlood);
       this.muddySea();
+      if (this.settled) this.hunt('sharks');
     }
     this.leaveSilt(rain, greatFlood);
     const burnt = this.wildfires(rain);
     this.flyBirds();
     this.flyBats();
     this.nestSeabirds(nino);
+    if (this.settled) this.hunt('raptors');
     this.crawl();
     this.grow();
     const { living, forest, grass, soil, washed, coral, reefs } = this;
@@ -492,11 +525,12 @@ export class Ecosystem {
 
   /** Copia del estado, para enseñarlo o compararlo. */
   state(): LifeState {
-    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish, loam, humus, broken, scar, bleached, elders, bats, carried, seabirds, guano, mangrove, nursery, crabs } = this;
+    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish, loam, humus, broken, scar, bleached, elders, bats, carried, seabirds, guano, mangrove, nursery, crabs, algae, sharks, raptors } = this;
     return {
       forest: forest.slice(), grass: grass.slice(), soil: soil.slice(), scorch: scorch.slice(), ash: ash.slice(),
       stream: stream.slice(), silt: silt.slice(), mud: mud.slice(), coral: coral.slice(),
       birds: birds.slice(), sown: sown.slice(), fish: fish.slice(), loam: loam.slice(), humus: humus.slice(), broken: broken.slice(), scar: scar.slice(), bleached: bleached.slice(), elders: elders.slice(), bats: bats.slice(), carried: carried.slice(), seabirds: seabirds.slice(), guano: guano.slice(), mangrove: mangrove.slice(), nursery: nursery.slice(), crabs: crabs.slice(),
+      algae: algae.slice(), sharks: sharks.slice(), raptors: raptors.slice(),
     } as LifeState;
   }
 
@@ -697,7 +731,7 @@ export class Ecosystem {
 
   /** El barro sale por las desembocaduras, se reparte por la costa y ahoga el coral. */
   private muddySea(): void {
-    const { size: m, shallows, reefs, mud, coral, fish, normal, silt, swell, seeds, mouths, guano, nursery, fringe } = this;
+    const { size: m, shallows, reefs, mud, coral, fish, normal, silt, swell, seeds, mouths, guano, nursery, fringe, algae, sharks, pantry } = this;
     // Mar abierto adentro el oleaje lo limpia; en la laguna se queda.
     for (const i of shallows) mud[i] *= 0.8 - 0.6 * swell[i];
     mouths.forEach((sea, k) => (mud[sea] += silt[this.lastCells[k]] * (1 - TRAPPED * fringe[sea])));
@@ -709,10 +743,45 @@ export class Ecosystem {
       const excess = mud[i] - 2.5 * normal.mud[i];
       const healthy = 1 - ramp(0, MUD_LETHAL, excess);
       // Los peces se comen las algas que, si no, ocupan el sitio del coral.
-      coral[i] += (healthy - coral[i]) * (healthy < coral[i] ? 0.3 : (CORAL_GAIN.alone + CORAL_GAIN.fish * fish[i]) * (1 + 0.3 * guano[i]));
+      const overgrown = (1 - coral[i]) * (1 - ramp(GRAZED.from, GRAZED.enough, fish[i]));
+      algae[i] += (overgrown - algae[i]) * 0.5;
+      coral[i] += (healthy - coral[i]) * (healthy < coral[i] ? 0.3 : (CORAL_GAIN.alone + CORAL_GAIN.fish * fish[i]) * (1 + 0.3 * guano[i]) * (1 - SMOTHER * algae[i]));
       // El coral muerto aún da algún refugio; el agua turbia los echa a todos.
-      const shelter = plenty(guano[i], nursery[i]) * (0.4 + 0.6 * coral[i]) * (1 - ramp(0, MUD_FISH, excess));
+      const missing = pantry.sharks.room[i] > 0 ? 1 - sharks[i] / pantry.sharks.room[i] : 0;
+      const shelter = Math.min(1, plenty(guano[i], nursery[i]) * (1 + UNHUNTED * missing)) * (0.4 + 0.6 * coral[i]) * (1 - ramp(0, MUD_FISH, excess));
       fish[i] += (shelter - fish[i]) * (shelter < fish[i] ? 0.6 : 0.2);
+    }
+  }
+
+  /** Lo que hay para comer alrededor de cada celda. */
+  private findPrey(who: 'sharks' | 'raptors'): Float32Array {
+    const { prey, fish, birds, seabirds, size: m } = this;
+    if (who === 'sharks') prey.set(fish);
+    else for (let i = 0; i < prey.length; i++) prey[i] = birds[i] + 0.5 * seabirds[i];
+    blur(prey, m, HUNT[who]);
+    blur(prey, m, HUNT[who]);
+    return prey;
+  }
+
+  /** Pone los depredadores que caben en la isla sana. */
+  private stockPredators(): void {
+    for (const who of ['sharks', 'raptors'] as const) {
+      const { usual, room } = this.pantry[who];
+      usual.set(this.findPrey(who));
+      // Con poca comida alrededor no se queda ninguno.
+      for (const i of who === 'sharks' ? this.reefs : this.living) this[who][i] = room[i] = who === 'sharks' ? ramp(0.02, 0.2, usual[i]) : ramp(0.1, 0.6, usual[i]);
+    }
+  }
+
+  /** Los depredadores siguen a sus presas: sin comida se van pronto, y vuelven a ser muchos poco a poco. */
+  private hunt(who: 'sharks' | 'raptors'): void {
+    const { usual, room } = this.pantry[who];
+    const now = this[who];
+    const prey = this.findPrey(who);
+    for (const i of who === 'sharks' ? this.reefs : this.living) {
+      if (room[i] === 0) continue;
+      const home = room[i] * ramp(HUNGER.none, HUNGER.all, prey[i] / usual[i]);
+      now[i] += (home - now[i]) * (home < now[i] ? 0.3 : 0.03 + 0.2 * now[i]);
     }
   }
 

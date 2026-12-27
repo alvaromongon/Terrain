@@ -121,6 +121,8 @@ ${shoreGlsl(this.size)}`,
         vec4 wetLife = texture2D(waterLife, (vec2(gp.x, 0.0 - gp.y) / ${world} + 0.5));
         float onLand = step(0.0, vPositionW.y);
         baseColor.rgb = mix(baseColor.rgb, vec3(0.78, 0.76, 0.70) * (0.7 + 0.6 * fine.b), smoothstep(0.05, 0.7, wetLife.b) * 0.8 * (1.0 - onLand));
+        // Algas sobre el coral muerto, a manchas.
+        baseColor.rgb = mix(baseColor.rgb, vec3(0.24, 0.34, 0.08) * (0.6 + 0.8 * fine.b), smoothstep(0.05, 0.55, wetLife.a * (0.7 + 0.6 * broad.b)) * 0.85 * (1.0 - onLand));
         // Limo de una crecida excepcional: primero barro a la vista, luego un verde más vivo.
         float loam = wetLife.b * onLand;
         baseColor.rgb = mix(baseColor.rgb, vec3(0.34, 0.58, 0.20) * (0.75 + 0.5 * tone), smoothstep(0.1, 0.5, loam) * 0.45 * leafy);

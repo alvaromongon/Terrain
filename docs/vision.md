@@ -14,6 +14,8 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 
 - **[A]** **Primer objetivo: simular el ecosistema de una isla.** Se ha ido estabilizando con los años y ahora es estable; lluvia, terreno, plantas y, más adelante, animales se influyen entre sí. A escala de una isla, para acotar la complejidad. Spec: [La isla viva](https://github.com/alvaromongon/Terrain/issues/16).
 - **[A]** El hombre llega después e introduce variaciones que pueden cambiar ese ecosistema. Es jugar sobre una isla viva, no sobre un terreno que no se altera.
+  - **[A]** Al aparecer el hombre todo se trastoca: come animales de todos los niveles de la cadena trófica.
+  - **[P]** También trae ratas, cerdos y perros, que cazan y crían por su cuenta. En Fiyi y Tonga, los primeros pobladores [comían peces, tortugas, lagartos y aves](https://pmc.ncbi.nlm.nih.gov/articles/PMC122582/), y varias especies se extinguieron.
 - **[A]** Realismo e información van juntos: si se explica de forma inteligente, quien juega lo entiende y además aprende.
 - **[A]** Un generador de islas realista (valles, ríos, montañas, climas), bonito pero rápido y jugable en la web. Sirve también para enseñar lo que Álvaro sabe hacer.
 - **[A]** Una tribu pequeña, tipo exploradores de la Polinesia, llega en barco a una isla y tiene que desarrollarse. Inspiración: la serie Civilization.
