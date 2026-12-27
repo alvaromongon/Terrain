@@ -28,11 +28,32 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 - **[OK]** La malla base (`Island`) manda en las reglas. El detalle cercano es solo visual: acercarse nunca cambia la partida.
 - **[OK]** La altura 0 es la pleamar, así que las mareas nunca invaden la tierra.
 - **[P]** La isla generada no se modifica. Lo que cambia en la partida (niebla, talas, edificios, lava) irá en capas de estado aparte; guardar una partida será la semilla más esas capas.
-- **[OK]** Por turnos, con dos ritmos: en el mar cada turno es una marea; con el campamento fundado, una estación. El original era en tiempo real.
+- **[A]** Tiempo continuo, no turnos: se decidió tras probarlo en el simulador. Se puede parar, y acercarse frena sin que alejarse pase nunca de la velocidad elegida.
+  - **[OK]** El tiempo se para solo cuando hay algo que decidir, y cada acción dura.
+  - **[P]** El resultado no depende de la velocidad, del zoom ni del equipo.
 - **[OK]** Movimiento libre con un clic, sin rejilla a la vista; las reglas usan las celdas de la malla base.
-- **[OK]** Partida de 45 a 60 minutos, con unos 5 de llegada. Es una estimación hasta que se juegue.
+- **[A]** La duración de la partida no se limita por ahora: se verá al jugar.
 - **[A]** El flujo del juego se cambiará tantas veces como haga falta. Las specs se escriben para poder cambiarlas.
-- **[P]** El visor actual se mantiene como modo libre, para enseñar el generador sin jugar.
+- **[P]** El simulador actual se mantiene como modo libre, para enseñar el generador sin jugar.
+
+## Qué es tener éxito
+
+- **[A]** **Simulador**: simular de manera fehaciente el ecosistema de una isla. Spec: [La isla viva](https://github.com/alvaromongon/Terrain/issues/16).
+- **[A]** **Juego**: que a las personas les guste jugar y quieran continuar; se mide por el tiempo de juego. No se busca vender ni hacer perder el tiempo, sino **enseñar**.
+- **[A]** Para enganchar, apoyarse en las teorías probadas que explican el scroll infinito o las tragaperras.
+
+**[P]** Cómo llevarlo a la isla:
+
+| Qué engancha | En la isla |
+|---|---|
+| La curiosidad: saber que falta algo por saber. Además, [se recuerda mejor lo que se aprende con curiosidad](https://pmc.ncbi.nlm.nih.gov/articles/PMC4252494) | Siempre hay una pregunta a la vista: qué hay tras la niebla, por qué baja turbio el río |
+| Lo incierto: un resultado que no se sabe seguro atrae más que uno fijo | Años secos y crecidas llegan sin avisar, pero quien lee la isla se prepara mejor |
+| [Decidir por uno mismo y notar que se mejora](https://link.springer.com/content/pdf/10.1007%2Fs11031-006-9051-8.pdf): es lo que predice disfrutar de un juego y volver | Acertar con el sitio porque se ha entendido la isla |
+| Lo que queda a medias pide terminarse | Un bosque que vuelve, un campamento que espera su primera crecida |
+
+**[P]** Lo que no se copia, porque alarga el tiempo sin enseñar: premios por sorteo, rachas que se pierden por no entrar, avisos para que vuelvas y pantallas sin final. Los premios prometidos de antemano pueden incluso [quitar las ganas de hacer lo que ya gustaba](https://pubmed.ncbi.nlm.nih.gov/10589297/).
+
+**[P]** El tiempo de juego se lee junto a si vuelven por su cuenta y si han aprendido algo: en un estudio con 38.000 jugadores, [importaba más por qué jugaban que cuánto](https://pmc.ncbi.nlm.nih.gov/articles/PMC9326284).
 
 ## Regla de diseño para cada fenómeno
 
@@ -50,9 +71,9 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 
 ### 1. Juego
 
-Reglas, turnos, tribu, economía y final de partida.
+Reglas, tiempo, tribu, economía y final de partida.
 
-- **La llegada** (canoa, niebla, exploración, campamento y turnos): [spec](https://github.com/alvaromongon/Terrain/issues/2).
+- **La llegada** (canoa, niebla, exploración, campamento y tiempo continuo): [spec](https://github.com/alvaromongon/Terrain/issues/2).
 - **Tribu [P]**: unas 20 personas y algunas semillas al llegar.
 - **El terreno decide [P]**: el lado húmedo da comida, el seco piedra, los ríos marcan dónde asentarse. Las crecidas dejan suelo fértil.
 - **Edificios [P]**: partir de los cuatro del original.
@@ -75,7 +96,7 @@ Se empezaba con 5 personas, la mitad trabajaba, y al llenar el cupo de comida na
 El simulador de la isla (`src/gen`): datos deterministas y con tests. No sabe nada de gráficos.
 
 - **[A]** Erupciones: en las islas con volcán activo hay una pequeña probabilidad de que entre en erupción y cubra parte de la isla. Los tipos de isla y el suelo volcánico ya están hechos; ver el [README](../README.md).
-  - **[P]** Avisa antes, baja por los valles, arruina la cosecha cercana y años después mejora el suelo. Necesita turnos y cultivos.
+  - **[P]** Avisa antes, baja por los valles, arruina la cosecha cercana y años después mejora el suelo. Necesita cultivos.
 - Erosión por tala, años secos, ciclones y volcán (tabla de arriba).
 - Vida: marisco en bajamar, peces en la laguna **[P]**.
 
@@ -109,7 +130,6 @@ Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests
 
 ## Preguntas abiertas
 
-0. ¿Turnos o tiempo continuo? Idea de Álvaro: que el tiempo corra, se pueda pausar y vaya más despacio al acercarse, para ver vivir a la gente. Ajuste propuesto **[P]**: acercarse frena, pero alejarse nunca pasa de la velocidad elegida. Ya se puede probar en el simulador (Pruebas › Frenar al acercarse), antes de cambiar la spec de la llegada.
 1. ¿Se gana solo con la gran canoa, o hay más finales? ¿Cómo se pierde?
 2. ¿La siguiente isla continúa la partida (archipiélago) o es el final?
 3. ¿Los edificios se mantienen o se adaptan a la Polinesia? El tipi no lo es.
@@ -125,13 +145,17 @@ Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests
 
 **[A]** El **simulador** sirve para probar y entender la isla: velocidad libre, talar y quemar donde se quiera, deshacer, datos exactos y controles de prueba. El **juego** usará las mismas reglas, sin esos controles.
 
+- **[OK]** El simulador es lo más real posible: manda el dato real, aunque el proceso sea lento.
+- **[OK]** El juego puede elegir qué pasa y cuándo, pero no por qué pasa ni qué consecuencias tiene. Para enganchar se ajustan el ritmo, el momento de los sucesos, los retos y la tribu.
+- **[OK]** Si un proceso real aburre en partida, se puede hacer una excepción, escrita en su spec y con el motivo.
+
 ## Orden previsto del juego
 
 **[OK]** La isla viva va antes que la llegada de la canoa, que queda en espera.
 
 1. Plantas, suelo y agua que evolucionan con los años y responden a una tala o un incendio.
 2. Animales con un papel en el ecosistema **[A]**: hechas las aves que siembran el bosque y los peces que cuidan el coral. Quedan como propuesta **[P]** las aves marinas que abonan la laguna, y las ratas que llegan con el hombre y acaban con ellas.
-3. Canoa, niebla y turnos: el primer momento jugable.
+3. Canoa, niebla y tiempo continuo: el primer momento jugable.
 4. Tribu: población, comida, madera y edificios.
 5. La gran canoa, con final de partida.
 6. Erupciones.
