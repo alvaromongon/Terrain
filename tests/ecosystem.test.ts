@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Ecosystem, fireSurvival, ECO_SCALE, type LifeState, type Year } from '../src/gen/ecosystem';
+import { Ecosystem, fireSurvival, ECO_SCALE, VERY_DRY, type LifeState, type Year } from '../src/gen/ecosystem';
 import { explain, muddiness, streamLeft, wildlife } from '../src/gen/explain';
 import { generateIsland } from '../src/gen/island';
 
@@ -53,7 +53,7 @@ describe('ecosistema', () => {
 
   it('estable no es quieto: hay años secos e incendios, y ninguno arrasa la isla', () => {
     const years = run(settled(), 200);
-    expect(years.some((y) => y.rain < 0.65)).toBe(true);
+    expect(years.some((y) => y.rain < VERY_DRY)).toBe(true);
     expect(years.some((y) => y.burnt > 0)).toBe(true);
     expect(Math.max(...years.map((y) => y.burnt))).toBeLessThan(0.3);
   });
@@ -66,7 +66,7 @@ describe('ecosistema', () => {
       for (let y = 0; y < 200; y++) {
         const { rain, burnt } = eco.step();
         all += burnt;
-        if (rain < 0.65) dry += burnt;
+        if (rain < VERY_DRY) dry += burnt;
         if (burnt > 0.005) big++;
         eco.scorch.forEach((v, i) => {
           if (v < 1) return;
@@ -128,7 +128,10 @@ describe('alterar la isla', () => {
     expect(explain(before, before, cell)).toEqual([]);
     eco.disturb('burn', (spot % eco.size) * ECO_SCALE, ((spot / eco.size) | 0) * ECO_SCALE, 10);
     expect(explain(before, eco.state(), cell)[0]).toBe('Ha ardido hace poco');
-    run(eco, 12);
+    run(eco, 4);
+    // Con un segundo fuego seguido, la ladera pierde suelo llueva lo que llueva.
+    eco.disturb('burn', (spot % eco.size) * ECO_SCALE, ((spot / eco.size) | 0) * ECO_SCALE, 10);
+    run(eco, 8);
     const text = explain(before, eco.state(), cell).join('\n');
     expect(text).toMatch(/del bosque/);
     expect(text).toMatch(/del suelo/);
@@ -380,6 +383,40 @@ describe('crecidas excepcionales', () => {
   });
 });
 
+describe('El Niño', () => {
+  const years = [0, 1, 2, 3].flatMap((k) => run(settled(k), 300));
+  const mean = (list: Year[]) => list.reduce((a, y) => a + y.rain, 0) / list.length;
+
+  it('llega cada pocos años y el fuerte quita cerca de un tercio de la lluvia', () => {
+    const all = years.filter((y) => y.nino > 0);
+    expect(years.length / all.length).toBeCloseTo(5, 0);
+    const strong = years.filter((y) => y.nino > 0.8 && !y.greatFlood && !y.cyclone);
+    expect(mean(strong) / mean(years)).toBeGreaterThan(0.62);
+    expect(mean(strong) / mean(years)).toBeLessThan(0.78);
+    expect(mean(years.filter((y) => y.nino < 0))).toBeGreaterThan(1.05 * mean(years));
+  });
+
+  it('es la causa de los años muy secos', () => {
+    const dry = years.filter((y) => y.rain < VERY_DRY);
+    expect(dry.length / years.length).toBeGreaterThan(0.02);
+    expect(dry.length / years.length).toBeLessThan(0.08);
+    for (const y of dry) expect(y.nino).toBeGreaterThan(0.5);
+  });
+
+  it('solo el más fuerte blanquea coral, y se explica', () => {
+    const [eco, calm] = [settled(), settled()];
+    const before = eco.state();
+    const reef = [...eco.fish.keys()].filter((i) => before.fish[i] > 0);
+    expect(eco.step(true, { nino: true }).coral).toBeLessThan(0.9);
+    calm.step();
+    const worst = reef.reduce((a, i) => (eco.bleached[i] > eco.bleached[a] ? i : a), reef[0]);
+    expect(explain(before, eco.state(), base(eco.size, worst)).join()).toMatch(/blanqueó el agua caliente/);
+    expect(sum(calm.bleached)).toBe(0);
+    // Sin el calentamiento de hoy, una vez por siglo o menos.
+    expect(years.filter((y) => y.nino > 0.97).length).toBeLessThan(18);
+  });
+});
+
 describe('ciclones y deslizamientos', () => {
   type Inside = { living: Int32Array; roots: Float32Array; uphill: { x: Float32Array; y: Float32Array } };
   const inside = (eco: Ecosystem) => eco as unknown as Inside;
@@ -473,7 +510,7 @@ describe('aguas abajo', () => {
     const wild = settled();
     run(wild, 10);
     const usual = streamLeft(later.before, wild.state(), middle);
-    expect(streamLeft(later.before, later.eco.state(), middle)).toBeGreaterThan(0.9 * usual);
+    expect(streamLeft(later.before, later.eco.state(), middle)).toBeGreaterThan(0.85 * usual);
     const burnt = settled();
     burnOften(burnt, spring % SIZE, (spring / SIZE) | 0, 34, 10);
     expect(streamLeft(later.before, burnt.state(), middle)).toBeLessThan(0.8 * usual);

@@ -6,7 +6,7 @@ import type { LifeMessage, WorkerRequest, WorkerResponse } from './gen/worker';
 import { soilLevel, type SoilLevel } from './gen/soil';
 import { fineAshAt, oldLavaAt, type Volcanism } from './gen/volcanoes';
 import { FLOOD_YEARLY, floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
-import { ECO_SCALE, type Asked, type Disturbance, type LifeState } from './gen/ecosystem';
+import { ECO_SCALE, type Asked, type Disturbance, type LifeState, VERY_DRY } from './gen/ecosystem';
 import { groundLeft, ASH_BOOST, DRY_BED, explain, LOAM_BOOST, LOAM_FELT, wildlife, streamLeft } from './gen/explain';
 import { braked, Clock, dateAt, DEFAULT_PACE, PACES, seasonAt, tideAt, weatherAt } from './clock';
 import { islandName } from './names';
@@ -99,11 +99,11 @@ function reveal(): void {
   if (!outcome) return;
   const life = outcome;
   outcome = null;
-  const { cyclone = 0, greatFlood = false } = life.report ?? {};
+  const { cyclone = 0, greatFlood = false, nino = 0, rain = 1 } = life.report ?? {};
   if (cyclone || greatFlood) {
     event = [...(cyclone ? [cyclone > 0.75 ? 'ciclón muy fuerte' : 'ciclón'] : []), ...(greatFlood ? ['crecida excepcional'] : [])].join(' y ');
     notify(`Año ${life.year}: ${event}`);
-  }
+  } else if (nino > 0.8) notify(`Año ${life.year}: El Niño fuerte${rain < VERY_DRY ? ', muy seco' : ''}`);
   showLife(life);
 }
 
@@ -233,13 +233,20 @@ const total = (field: Float32Array) => field.reduce((a, b) => a + b, 0);
 /** Coral que queda: solo se sabe al pasar un año. */
 let coral = 1;
 
+/** Cómo viene el año: El Niño y La Niña solo se nombran si se notan. */
+function yearText(rain: number, nino: number): string {
+  const text = rain < VERY_DRY ? 'muy seco' : rain < 0.85 && nino > 0.5 ? 'seco' : rain > 1.1 ? 'lluvioso' : '';
+  const cause = nino > 0.5 ? 'El Niño' : nino < 0 ? 'La Niña' : '';
+  return text && cause ? `${text} por ${cause}` : text || cause;
+}
+
 function receiveLife(message: LifeMessage): void {
   if (message.change === 'year') {
     waiting = false;
     rain = message.report!.rain;
     great = message.report!.greatFlood;
     storm = great || message.report!.cyclone > 0;
-    event = storm ? '' : rain < 0.65 ? 'muy seco' : rain > 1.1 ? 'lluvioso' : '';
+    event = storm ? '' : yearText(rain, message.report!.nino);
     outcome = message;
   } else showLife(message);
 }
@@ -253,7 +260,7 @@ function showLife({ year, state, report, change, undos }: LifeMessage): void {
   view!.setLife(state, year, change);
   const share = (v: number) => (100 * v).toLocaleString('es', { maximumFractionDigits: 1 });
   const kept = (field: 'forest' | 'soil' | 'humus' | 'birds' | 'fish') => share(total(state[field]) / total(origin![field]));
-  if (report && report.burnt > 0.005) event = event === 'muy seco' ? 'muy seco, incendios' : 'incendios';
+  if (report && report.burnt > 0.005) event = event ? `${event}, incendios` : 'incendios';
   // De dos en dos: caben sin partirse y sin mover el menú.
   stats.textContent = `Bosque ${kept('forest')} % · aves ${kept('birds')} %\nSuelo ${kept('soil')} % · mantillo ${kept('humus')} %\nCoral ${share(coral)} % · peces ${kept('fish')} %`;
 }

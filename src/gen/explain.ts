@@ -32,6 +32,7 @@ export const murkiness = (before: LifeState, now: LifeState, at: number) =>
 /** Ladera deslizada y árboles o coral rotos a partir de los que se nota. */
 const SCAR_FELT = 0.1;
 const BROKEN_FELT = 0.12;
+const BLEACHED_FELT = 0.08;
 
 /** Semillas que traen las aves, a partir de las que un claro se cierra a buen paso. */
 const SOWN_FELT = 0.12;
@@ -118,6 +119,6 @@ export function explain(before: LifeState, now: LifeState, cell: number): string
   }
 
   if (murkiness(before, now, at) > 0.15) lines.push('Agua turbia: los ríos traen el suelo que ha perdido la isla');
-  if (now.coral[at] < 0.9) lines.push(`Queda el ${percent(now.coral[at])} del coral: ${now.broken[at] > BROKEN_FELT ? 'lo rompió el oleaje de un ciclón' : 'el barro le tapa la luz'}, y tarda una o dos décadas en volver`);
+  if (now.coral[at] < 0.9) lines.push(`Queda el ${percent(now.coral[at])} del coral: ${now.bleached[at] > Math.max(BLEACHED_FELT, now.broken[at]) ? 'lo blanqueó el agua caliente de El Niño' : now.broken[at] > BROKEN_FELT ? 'lo rompió el oleaje de un ciclón' : 'el barro le tapa la luz'}, y tarda una o dos décadas en volver`);
   return lines;
 }

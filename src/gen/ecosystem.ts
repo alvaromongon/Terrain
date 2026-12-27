@@ -31,6 +31,14 @@ const CORAL_GAIN = { alone: 0.05, fish: 0.14 };
 export const CYCLONE_EVERY = 25;
 /** Lo peor que hace el viento más fuerte en lo más expuesto: árboles muertos, y partidos que rebrotan. */
 const GALE = { killed: 0.2, snapped: 0.75 };
+/**
+ * El Niño llega una vez en cada tramo de estos años, unos flojos y otros fuertes. `drought`: lluvia que quita
+ * el más fuerte. `bleaching`: fuerza a partir de la que el agua caliente blanquea coral: sin el
+ * calentamiento de hoy, una vez por siglo o menos.
+ */
+const NINO = { every: 5, drought: 0.42, bleaching: 0.97 };
+/** Lluvia por debajo de la que un año es muy seco: el bosque arde. */
+export const VERY_DRY = 0.7;
 /** Deslizamientos: parte de lo más empinado que se suelta en un gran temporal, y cuántas veces más sin raíces. */
 const SLIDE = { chance: 0.05, rootless: 4.5 };
 
@@ -44,6 +52,8 @@ export interface Year {
   rain: number;
   /** Si ha habido una crecida excepcional. */
   greatFlood: boolean;
+  /** Cómo está el Pacífico: hacia 1, El Niño; por debajo de 0, La Niña. */
+  nino: number;
   /** Fuerza del ciclón que ha golpeado la isla, hasta 1; 0 si no ha habido. */
   cyclone: number;
   /** Parte de la tierra que se ha deslizado ladera abajo. */
@@ -84,6 +94,8 @@ export interface LifeState {
   loam: Float32Array<ArrayBuffer>;
   /** Parte de los árboles que ha partido un ciclón, mientras rebrotan; en el arrecife, coral que ha roto. */
   broken: Float32Array<ArrayBuffer>;
+  /** Parte del coral que blanqueó el agua caliente, mientras vuelve. */
+  bleached: Float32Array<ArrayBuffer>;
   /** Parte de la celda que se deslizó; se borra en unos años. */
   scar: Float32Array<ArrayBuffer>;
   /** Aves del bosque, de 0 a 1. */
@@ -98,6 +110,7 @@ export interface LifeState {
 export interface Asked {
   greatFlood?: boolean;
   cyclone?: boolean;
+  nino?: boolean;
 }
 
 /** Barro de más, sobre el habitual, con el que no sobrevive el coral. */
@@ -139,6 +152,8 @@ const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v
  *   lo que las rodea: arranca árboles, lleva barro a la laguna y deja un limo que abona unos años.
  * - Un ciclón mata pocos árboles y parte muchos, sobre todo en las laderas que miran al viento, y
  *   rompe el coral de los arrecifes abiertos. Deja leña en el suelo y a las aves sin copas.
+ * - Cada pocos años, El Niño trae menos lluvia; el más fuerte, sequía, incendios y agua tan caliente
+ *   que blanquea coral. Después suele venir La Niña, lluviosa.
  * - Los grandes temporales sueltan laderas empinadas, más cuantas menos raíces las sujetan. Las raíces
  *   de un bosque talado aún aguantan unos años.
  * - El pasto seco arde y se lleva por delante los árboles jóvenes; el bosque húmedo casi no arde.
@@ -154,6 +169,8 @@ export class Ecosystem {
   readonly humus: Float32Array;
   readonly broken: Float32Array;
   readonly scar: Float32Array;
+  readonly bleached: Float32Array;
+  private nino = 0;
   readonly forest: Float32Array;
   readonly grass: Float32Array;
   /** Agua que lleva cada celda de la malla base en la estación seca, con todo lo que le llega de arriba. */
@@ -225,6 +242,7 @@ export class Ecosystem {
     this.humus = field();
     this.broken = field();
     this.scar = field();
+    this.bleached = field();
     this.uphill = { x: field(), y: field() };
     this.roots = field();
     this.forest = field();
@@ -330,6 +348,8 @@ export class Ecosystem {
       ecosystem.mud.set(normal.mud);
       ecosystem.year = 0;
       ecosystem.scorch.fill(0);
+      ecosystem.scar.fill(0);
+      ecosystem.bleached.fill(0);
       ecosystem.ash.fill(0);
       ecosystem.settled = true;
       return ecosystem;
@@ -342,11 +362,13 @@ export class Ecosystem {
     this.undoable.length = 0;
     const greatFlood = asked.greatFlood || (this.settled && hash2(this.year, this.seed + 5) * GREAT_FLOOD_EVERY < 1);
     // Hace falta un año de mucha lluvia para que el río se salga tanto.
+    const nino = (this.nino = this.pacific(asked.nino));
     const cyclone = this.cyclone(asked.cyclone);
-    const rain = greatFlood ? 1.3 : cyclone > 0 ? 1.2 : this.weather();
+    const rain = greatFlood ? 1.3 : this.weather() + (cyclone > 0 ? 0.2 : 0);
     this.flowWater(rain);
     const slid = this.landslides(greatFlood ? 1 : cyclone > 0 ? 0.4 + 0.6 * cyclone : rain > 1.1 ? 0.1 : 0);
     this.gale(cyclone);
+    this.bleach(nino);
     if (downstream) {
       this.runRivers(greatFlood);
       this.muddySea();
@@ -365,16 +387,16 @@ export class Ecosystem {
     for (const i of this.land) lost += washed[i];
     for (const i of reefs) alive += coral[i];
     const count = living.length;
-    return { year: this.year, rain, greatFlood, cyclone, slid: slid / count, burnt: burnt / count, forest: f / count, grass: g / count, soil: s / count, silt: lost / count, coral: reefs.length ? alive / reefs.length : 1 };
+    return { year: this.year, rain, greatFlood, nino, cyclone, slid: slid / count, burnt: burnt / count, forest: f / count, grass: g / count, soil: s / count, silt: lost / count, coral: reefs.length ? alive / reefs.length : 1 };
   }
 
   /** Copia del estado, para enseñarlo o compararlo. */
   state(): LifeState {
-    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish, loam, humus, broken, scar } = this;
+    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish, loam, humus, broken, scar, bleached } = this;
     return {
       forest: forest.slice(), grass: grass.slice(), soil: soil.slice(), scorch: scorch.slice(), ash: ash.slice(),
       stream: stream.slice(), silt: silt.slice(), mud: mud.slice(), coral: coral.slice(),
-      birds: birds.slice(), sown: sown.slice(), fish: fish.slice(), loam: loam.slice(), humus: humus.slice(), broken: broken.slice(), scar: scar.slice(),
+      birds: birds.slice(), sown: sown.slice(), fish: fish.slice(), loam: loam.slice(), humus: humus.slice(), broken: broken.slice(), scar: scar.slice(), bleached: bleached.slice(),
     } as LifeState;
   }
 
@@ -424,10 +446,34 @@ export class Ecosystem {
     scorch[i] = 1;
   }
 
-  /** Años corrientes, con alguno muy seco: lluvia respecto a la normal. */
+  /** El Niño y La Niña de este año, de -1 a 1. */
+  private pacific(asked = false): number {
+    if (asked) return 1;
+    const { year, seed, nino } = this;
+    const span = Math.floor(year / NINO.every);
+    if (year - span * NINO.every === Math.floor(hash2(span, seed + 14) * NINO.every)) {
+      return 0.3 + 0.7 * hash2(span, seed + 15);
+    }
+    // Tras uno fuerte, el Pacífico se pasa al otro lado.
+    return nino > 0.55 ? -0.6 * nino : 0;
+  }
+
+  /** Lluvia del año respecto a la normal: algo de azar y lo que diga el Pacífico. */
   private weather(): number {
-    const roll = hash2(this.year, this.seed);
-    return roll < 0.07 ? 0.5 + roll : 0.82 + 0.36 * hash2(this.year, this.seed + 1);
+    const { nino } = this;
+    const usual = 0.86 + 0.3 * hash2(this.year, this.seed + 1);
+    return usual - (nino > 0 ? NINO.drought * nino * nino : 0.3 * nino);
+  }
+
+  /** El agua muy caliente blanquea el coral, sobre todo en la laguna, donde apenas se renueva. */
+  private bleach(nino: number): void {
+    const { reefs, coral, swell, bleached } = this;
+    const heat = ramp(NINO.bleaching, 1, nino);
+    for (const i of reefs) {
+      const lost = heat * (0.4 - 0.25 * swell[i]);
+      coral[i] *= 1 - lost;
+      bleached[i] = Math.max(0.9 * bleached[i], lost);
+    }
   }
 
   /** Reparte la lluvia: lo que se infiltra, lo que escurre y el suelo que se lleva. */
@@ -436,7 +482,7 @@ export class Ecosystem {
     const { year, seed } = this;
     const force = hash2(year, seed + 7);
     if (asked) return 0.7 + 0.3 * force;
-    return this.settled && hash2(year, seed + 6) * CYCLONE_EVERY < 1 ? 0.4 + 0.6 * force * force : 0;
+    return this.settled && hash2(year, seed + 6) * CYCLONE_EVERY < 1 + 0.3 * this.nino ? 0.4 + 0.6 * force * force : 0;
   }
 
   /** El viento del ciclón: qué árboles parte y qué coral rompe su oleaje. */
@@ -575,7 +621,7 @@ export class Ecosystem {
       fuel[i] += (Math.min(1, grass[i] + 0.6 * forest[i]) - fuel[i]) * FUEL_GAIN;
     }
     // En un año corriente la vegetación guarda humedad de sobra; en uno seco, un rayo basta.
-    const parched = 0.25 + 0.75 * (1 - ramp(0.6, 0.9, rain));
+    const parched = 0.25 + 0.75 * (1 - ramp(0.65, 0.95, rain));
     const strikes = Math.max(1, Math.round(living.length / 6000));
     const burning = new Uint8Array(m * m);
     const queue: number[] = [];
@@ -591,7 +637,7 @@ export class Ecosystem {
       const i = queue[k];
       for (const j of [i - 1, i + 1, i - m, i + m]) {
         if (burning[j] || this.warmth[j] === 0) continue;
-        if (hash2(j, seed + year * 7) > flammable(j) * 0.68) continue;
+        if (hash2(j, seed + year * 7) > flammable(j) * 0.72) continue;
         burning[j] = 1;
         queue.push(j);
       }
