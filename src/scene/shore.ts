@@ -1,7 +1,9 @@
 import '@babylonjs/core/Engines/Extensions/engine.rawTexture';
+import { Constants } from '@babylonjs/core/Engines/constants';
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { Scene } from '@babylonjs/core/scene';
+import { RIVER_FIELD_REACH, RIVER_FIELD_SCALE } from '../gen/hydrology';
 import type { Island } from '../gen/island';
 import { createRng } from '../gen/random';
 import { TIDE_RANGE } from '../gen/sea';
@@ -66,6 +68,16 @@ function shoreTexture({ height, reef, swell, size: n }: Island, scene: Scene): R
   return texture;
 }
 
+function riverTexture({ riverField, size: n }: Island, scene: Scene): RawTexture {
+  const side = n * RIVER_FIELD_SCALE;
+  const texture = new RawTexture(
+    riverField, side, side, Constants.TEXTUREFORMAT_R, scene, false, false,
+    Texture.BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_BYTE,
+  );
+  texture.wrapU = texture.wrapV = Texture.CLAMP_ADDRESSMODE;
+  return texture;
+}
+
 const FOAM_SIZE = 256;
 /** No depende de la isla: se dibuja una sola vez. */
 let foamPixels: Uint8Array | null = null;
@@ -118,10 +130,13 @@ function foamTexture(scene: Scene): RawTexture {
 export interface ShoreMaps {
   shoreMap: RawTexture;
   foamMap: RawTexture;
+  /** Distancia al río más cercano: el mar también la necesita, en las desembocaduras. */
+  riverField: RawTexture;
 }
 export const createShoreMaps = (island: Island, scene: Scene): ShoreMaps => ({
   shoreMap: shoreTexture(island, scene),
   foamMap: foamTexture(scene),
+  riverField: riverTexture(island, scene),
 });
 
 /** Segundos entre dos olas. El agua y la arena la comparten para ir acompasadas. */
@@ -138,6 +153,13 @@ vec3 shoreAt(vec4 s, float ebbed) {
 }
 vec2 shoreUv(vec2 p) {
   return (vec2(p.x / ${WORLD.toFixed(1)} + 0.5, 0.5 - p.y / ${WORLD.toFixed(1)}) * ${(n - 1).toFixed(1)} + 0.5) / ${n.toFixed(1)};
+}
+// Distancia a la orilla de un río, en celdas: negativa dentro del cauce.
+vec2 riverUv(vec2 cell) {
+  return (cell * ${RIVER_FIELD_SCALE.toFixed(1)} + 0.5) / ${(n * RIVER_FIELD_SCALE).toFixed(1)};
+}
+float riverBank(float packed) {
+  return (packed * 255.0 - 128.0) / 127.0 * ${RIVER_FIELD_REACH.toFixed(1)};
 }
 // Fase de la ola que llega a un punto de la orilla: ondula para que no lleguen todas a la vez.
 float surfPhase(vec2 p, float t) {

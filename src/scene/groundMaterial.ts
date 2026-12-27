@@ -10,7 +10,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { Scene } from '@babylonjs/core/scene';
 import { ASH_BOOST, LOAM_BOOST, DRY_BED } from '../gen/explain';
 import { FLOOD_RARE, FLOOD_SAFE, FLOOD_YEARLY } from '../gen/seasons';
-import { RIVER_CURRENT_SCALE, RIVER_FIELD_REACH, RIVER_FIELD_SCALE } from '../gen/hydrology';
+import { RIVER_CURRENT_SCALE } from '../gen/hydrology';
 import type { Island } from '../gen/island';
 import { hash2 } from '../gen/random';
 import { Landing } from '../gen/sea';
@@ -144,13 +144,16 @@ ${shoreGlsl(this.size)}`,
         normalW = normalize(normalW + vec3(fine.r - 0.5, 0.0, fine.g - 0.5) * 0.7 * (1.0 - rocky * 0.7) * close);
 
         vec2 cell = vec2(gp.x / ${world} + 0.5, 0.5 - gp.y / ${world}) * (${n} - 1.0);
-        vec2 fieldUv = (cell * ${RIVER_FIELD_SCALE.toFixed(1)} + 0.5) / (${n} * ${RIVER_FIELD_SCALE.toFixed(1)});
-        float bank = (texture2D(riverField, fieldUv).r * 255.0 - 128.0) / 127.0 * ${RIVER_FIELD_REACH.toFixed(1)};
+        vec2 fieldUv = riverUv(cell);
+        float bank = riverBank(texture2D(riverField, fieldUv).r);
         // El borde ocupa siempre un píxel, y de lejos el cauce se ensancha para no perderse.
         float px = length(fwidth(cell)) * 0.7;
         float above = vPositionW.y - coastState.x;
         float shore = smoothstep(0.0, 0.015, above);
         float channel = (1.0 - smoothstep(-px, px, bank - px * 0.4)) * shore;
+        // El río sigue un poco bajo el mar y se apaga poco a poco: si acabara en la orilla se vería el corte.
+        float outlet = 1.0 - smoothstep(0.0, 0.45, shoreInfo.x);
+        float brackish = smoothstep(-2.2, 0.1, shoreInfo.x);
         // Dentro de una rama no hay derivadas: el nivel de detalle se calcula fuera, y una sola vez.
         float streamLod = log2(max(length(fwidth(gp)) * 256.0 * 1.6 * 0.7, 1.0));
         float river = 0.0, flow = 0.5;
@@ -164,7 +167,7 @@ ${shoreGlsl(this.size)}`,
         regime *= smoothstep(${(DRY_BED - 0.08).toFixed(2)}, ${(DRY_BED + 0.08).toFixed(2)}, wetLife.r);
         float ebb = dry * mix(3.0, 0.3 * halfWidth, regime) + (1.0 - wetLife.r) * halfWidth * 0.8;
         float edge = bank + ebb;
-        river = (1.0 - smoothstep(-px, px, edge - px * 0.4)) * shore;
+        river = (1.0 - smoothstep(-px, px + 0.5 * brackish * brackish, edge - px * 0.4)) * outlet;
 
         // Ribera: tierra húmeda y, a manchas, grava; más ancha en el llano.
         float gentle = smoothstep(0.86, 0.97, slopeNormal.y);
@@ -194,7 +197,9 @@ ${shoreGlsl(this.size)}`,
         float graze = 1.0 - abs(normalize(vEyePosition.xyz - vPositionW).y);
         vec3 stream = mix(vec3(0.24, 0.52, 0.47), vec3(0.05, 0.33, 0.39), deep);
         stream = mix(stream, mix(vec3(0.44, 0.29, 0.14), vec3(0.64, 0.47, 0.26), flow), max(min(flood, 1.0) * 0.75, wetLife.g * 0.9));
-        stream = mix(stream, vec3(0.60, 0.76, 0.84), clamp(0.04 + 0.4 * graze * graze + (flow - 0.47) * 0.8 * close, 0.0, 0.6));
+        // Cerca del mar toma su color y se amansa.
+        stream = mix(stream, vec3(0.30, 0.62, 0.58), brackish * 0.75);
+        stream = mix(stream, vec3(0.60, 0.76, 0.84), (1.0 - 0.7 * brackish) * clamp(0.04 + 0.4 * graze * graze + (flow - 0.47) * 0.8 * close, 0.0, 0.6));
         // Espuma: vetas blancas en los rápidos y un hilo donde el agua roza la orilla.
         float lace = smoothstep(0.60 - 0.12 * steep, 0.78 - 0.10 * steep, flow + (fine.b - 0.5) * 0.12);
         float foam = lace * steep * 0.85 + smoothstep(0.52, 0.64, flow) * smoothstep(-0.22, -0.02, edge) * 0.35 * (0.3 + steep);
@@ -301,7 +306,6 @@ export function createGroundMaterial(island: Island, season: SeasonState, shore:
   const material = new StandardMaterial('ground', scene);
   material.specularColor = Color3.Black();
   const n = island.size;
-  const side = n * RIVER_FIELD_SCALE;
   const map = (data: Uint8Array, size: number) => {
     const texture = new RawTexture(
       data, size, size, Constants.TEXTUREFORMAT_R, scene, false, false,
@@ -311,7 +315,6 @@ export function createGroundMaterial(island: Island, season: SeasonState, shore:
     return texture;
   };
   new GroundPlugin(material, n, season, {
-    riverField: map(island.riverField, side),
     riverCurrent: rgba(island.riverCurrent, n * RIVER_CURRENT_SCALE, scene),
     floodMap: map(Uint8Array.from(island.flood, (v) => (v / FLOOD_SAFE) * 255), n),
     landingMap: landingTexture(island, scene),
