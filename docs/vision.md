@@ -145,6 +145,10 @@ Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests
 
 **[A]** El **simulador** sirve para probar y entender la isla: velocidad libre, talar y quemar donde se quiera, deshacer, datos exactos y controles de prueba. El **juego** usará las mismas reglas, sin esos controles.
 
+- **[OK]** El simulador es lo más real posible: manda el dato real, aunque el proceso sea lento.
+- **[OK]** El juego puede elegir qué pasa y cuándo, pero no por qué pasa ni qué consecuencias tiene. Para enganchar se ajustan el ritmo, el momento de los sucesos, los retos y la tribu.
+- **[OK]** Si un proceso real aburre en partida, se puede hacer una excepción, escrita en su spec y con el motivo.
+
 ## Orden previsto del juego
 
 **[OK]** La isla viva va antes que la llegada de la canoa, que queda en espera.
