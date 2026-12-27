@@ -109,22 +109,27 @@ const pace = $<HTMLInputElement>('pace');
 const brake = $<HTMLInputElement>('brake');
 /** Lo más deprisa que deja ir el freno, como posición en `PACES`. */
 let limit = PACES.length - 1;
+/** La velocidad que ha elegido el jugador; con el freno, el mando enseña la real y esta espera. */
+let chosen = DEFAULT_PACE;
 let shownPace = '';
 
 /** Pone la velocidad elegida o, con el freno, la que deja ver lo que se tiene cerca. */
 function setPace(): void {
-  const chosen = Number(pace.value);
   let now = chosen;
   if (brake.checked && view) ({ pace: now, limit } = braked(chosen, view.camera.reach, limit));
   else limit = PACES.length - 1;
   clock.pace = PACES[now];
-  const text = now < chosen ? 'Frenado: aléjate para ir más deprisa' : clock.pace.shows;
+  const held = now < chosen;
+  const text = held ? 'Frenado: aléjate o quita el freno en Pruebas'
+    : now === limit && limit < PACES.length - 1 ? 'Tan cerca, no va más deprisa' : clock.pace.shows;
   // Se llama en cada fotograma: el texto solo se toca cuando cambia.
   if (shownPace === clock.pace.name + text) return;
   shownPace = clock.pace.name + text;
+  pace.value = String(now);
+  pace.disabled = held;
   $('speed').querySelector('output')!.textContent = `1 s = ${clock.pace.name}`;
   $('speed').querySelector('small')!.textContent = text;
-  $('speed').classList.toggle('braked', now < chosen);
+  $('speed').classList.toggle('braked', held);
 }
 
 /** Un fotograma: corre el reloj y pone el tiempo que toca. */
@@ -258,7 +263,12 @@ play.addEventListener('click', () => {
 
 pace.max = String(PACES.length - 1);
 pace.value = String(DEFAULT_PACE);
-pace.addEventListener('input', () => setPace());
+pace.addEventListener('input', () => {
+  // Con el freno puesto, el mando no pasa del límite: así no se bloquea al arrastrarlo.
+  chosen = Math.min(Number(pace.value), limit);
+  pace.value = String(chosen);
+  setPace();
+});
 setPace();
 
 for (const button of tools) {
