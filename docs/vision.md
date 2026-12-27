@@ -28,11 +28,13 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 - **[OK]** La malla base (`Island`) manda en las reglas. El detalle cercano es solo visual: acercarse nunca cambia la partida.
 - **[OK]** La altura 0 es la pleamar, así que las mareas nunca invaden la tierra.
 - **[P]** La isla generada no se modifica. Lo que cambia en la partida (niebla, talas, edificios, lava) irá en capas de estado aparte; guardar una partida será la semilla más esas capas.
-- **[OK]** Por turnos, con dos ritmos: en el mar cada turno es una marea; con el campamento fundado, una estación. El original era en tiempo real.
+- **[A]** Tiempo continuo, no turnos: se decidió tras probarlo en el simulador. Se puede parar, y acercarse frena sin que alejarse pase nunca de la velocidad elegida.
+  - **[OK]** El tiempo se para solo cuando hay algo que decidir, y cada acción dura.
+  - **[P]** El resultado no depende de la velocidad, del zoom ni del equipo.
 - **[OK]** Movimiento libre con un clic, sin rejilla a la vista; las reglas usan las celdas de la malla base.
-- **[OK]** Partida de 45 a 60 minutos, con unos 5 de llegada. Es una estimación hasta que se juegue.
+- **[OK]** Partida de 45 a 60 minutos, con unos 5 de llegada. Es una estimación de cuando iba por turnos: hay que revisarla al jugar.
 - **[A]** El flujo del juego se cambiará tantas veces como haga falta. Las specs se escriben para poder cambiarlas.
-- **[P]** El visor actual se mantiene como modo libre, para enseñar el generador sin jugar.
+- **[P]** El simulador actual se mantiene como modo libre, para enseñar el generador sin jugar.
 
 ## Regla de diseño para cada fenómeno
 
@@ -50,9 +52,9 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 
 ### 1. Juego
 
-Reglas, turnos, tribu, economía y final de partida.
+Reglas, tiempo, tribu, economía y final de partida.
 
-- **La llegada** (canoa, niebla, exploración, campamento y turnos): [spec](https://github.com/alvaromongon/Terrain/issues/2).
+- **La llegada** (canoa, niebla, exploración, campamento y tiempo continuo): [spec](https://github.com/alvaromongon/Terrain/issues/2).
 - **Tribu [P]**: unas 20 personas y algunas semillas al llegar.
 - **El terreno decide [P]**: el lado húmedo da comida, el seco piedra, los ríos marcan dónde asentarse. Las crecidas dejan suelo fértil.
 - **Edificios [P]**: partir de los cuatro del original.
@@ -75,7 +77,7 @@ Se empezaba con 5 personas, la mitad trabajaba, y al llenar el cupo de comida na
 El simulador de la isla (`src/gen`): datos deterministas y con tests. No sabe nada de gráficos.
 
 - **[A]** Erupciones: en las islas con volcán activo hay una pequeña probabilidad de que entre en erupción y cubra parte de la isla. Los tipos de isla y el suelo volcánico ya están hechos; ver el [README](../README.md).
-  - **[P]** Avisa antes, baja por los valles, arruina la cosecha cercana y años después mejora el suelo. Necesita turnos y cultivos.
+  - **[P]** Avisa antes, baja por los valles, arruina la cosecha cercana y años después mejora el suelo. Necesita cultivos.
 - Erosión por tala, años secos, ciclones y volcán (tabla de arriba).
 - Vida: marisco en bajamar, peces en la laguna **[P]**.
 
@@ -109,7 +111,6 @@ Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests
 
 ## Preguntas abiertas
 
-0. ¿Turnos o tiempo continuo? Idea de Álvaro: que el tiempo corra, se pueda pausar y vaya más despacio al acercarse, para ver vivir a la gente. Ajuste propuesto **[P]**: acercarse frena, pero alejarse nunca pasa de la velocidad elegida. Ya se puede probar en el simulador (Pruebas › Frenar al acercarse), antes de cambiar la spec de la llegada.
 1. ¿Se gana solo con la gran canoa, o hay más finales? ¿Cómo se pierde?
 2. ¿La siguiente isla continúa la partida (archipiélago) o es el final?
 3. ¿Los edificios se mantienen o se adaptan a la Polinesia? El tipi no lo es.
@@ -131,7 +132,7 @@ Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests
 
 1. Plantas, suelo y agua que evolucionan con los años y responden a una tala o un incendio.
 2. Animales con un papel en el ecosistema **[A]**: hechas las aves que siembran el bosque y los peces que cuidan el coral. Quedan como propuesta **[P]** las aves marinas que abonan la laguna, y las ratas que llegan con el hombre y acaban con ellas.
-3. Canoa, niebla y turnos: el primer momento jugable.
+3. Canoa, niebla y tiempo continuo: el primer momento jugable.
 4. Tribu: población, comida, madera y edificios.
 5. La gran canoa, con final de partida.
 6. Erupciones.
