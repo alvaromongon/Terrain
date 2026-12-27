@@ -41,6 +41,14 @@ export interface RainBands {
   wet: number;
 }
 
+/** Lluvia media de la isla en un año, en milímetros. */
+export const MEAN_RAIN = 2400;
+/** Como en Hawái antes de la gente: hierba y matorral hasta unos 500 mm, bosque seco hasta 2.000 y selva desde ahí. */
+export const rainBands = (mean: number): RainBands => {
+  const band = (mm: number) => (mm / MEAN_RAIN) * mean;
+  return { arid: band(450), dry: band(800), wet: band(2000) };
+};
+
 /** Altitud de la cumbre más alta. */
 export const PEAK_METERS = 2400;
 

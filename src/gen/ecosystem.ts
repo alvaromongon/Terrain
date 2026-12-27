@@ -390,7 +390,7 @@ export class Ecosystem {
       this.rich[i] = Math.max(oldLavaAt(island.volcanoes, x, y), 0.6 * fineAshAt(island.volcanoes, x, y));
       this.damp[i] = 0.35 * valley;
       this.soil[i] = 1 - 0.9 * ramp(0.15, 1.2, this.slope[i]);
-      this.forest[i] = ramp(0.4, 1, this.rain[i]) * this.warmth[i];
+      this.forest[i] = ramp(0.18, 0.55, this.rain[i]) * this.warmth[i];
       this.roots[i] = this.forest[i];
       this.elders[i] = 1;
       this.grass[i] = 0.5;
@@ -724,7 +724,7 @@ export class Ecosystem {
       fuel[i] += (Math.min(1, grass[i] + 0.6 * forest[i]) - fuel[i]) * FUEL_GAIN * (1 - CRABS.buried * crabs[i]);
     }
     // En un año corriente la vegetación guarda humedad de sobra; en uno seco, un rayo basta.
-    const parched = 0.25 + 0.75 * (1 - ramp(0.65, 0.95, rain));
+    const parched = 0.12 + 0.88 * (1 - ramp(0.65, 0.95, rain));
     const strikes = Math.max(1, Math.round(living.length / 6000));
     const burning = new Uint8Array(m * m);
     const queue: number[] = [];
@@ -844,7 +844,7 @@ export class Ecosystem {
         continue;
       }
       const depth = soil[i];
-      const room = ramp(0.45, 0.95, moisture[i]) * ramp(0.12, 0.45, depth) * warmth[i];
+      const room = ramp(0.18, 0.55, moisture[i]) * ramp(0.12, 0.45, depth) * warmth[i];
       const f = forest[i];
       // Crece si caben más árboles y hay semillas; un año seco mata solo una parte.
       forest[i] = f < room ? f + (room - f) * (0.03 * seeds[i] + 0.055 * sown[i] + 0.012 * carried[i] + 0.001) * (1 - CRABS.eaten * crabs[i]) * (0.4 + 0.6 * humus[i]) * (1 + 0.5 * Math.max(ash[i], loam[i], guano[i])) : f + (room - f) * 0.08;

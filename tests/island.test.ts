@@ -39,7 +39,7 @@ describe('generateIsland', () => {
   it.each(islands)('semilla $seed: ríos y biomas variados', ({ rivers, biome, trees, height, volcanism }) => {
     expect(rivers.length).toBeGreaterThan(5);
     const present = new Set(biome);
-    for (const b of [Biome.Beach, Biome.Arid, Biome.Savanna, Biome.Woodland, Biome.Rainforest]) {
+    for (const b of [Biome.Beach, Biome.Woodland, Biome.Rainforest]) {
       expect(present).toContain(b);
     }
     // Solo las cumbres jóvenes llegan a la nieve.
@@ -47,6 +47,17 @@ describe('generateIsland', () => {
     for (let t = 0; t < trees.length; t += TREE_STRIDE) {
       expect(height[(trees[t + 1] | 0) * SIZE + (trees[t] | 0)]).toBeGreaterThan(0);
     }
+  });
+
+  it('unas islas tienen sabana y otras casi nada, según la lluvia que trae el mar', () => {
+    const share = [1, 2, 3, 5, 10, 12].map((seed) => {
+      const { biome } = generateIsland(seed, SIZE);
+      const land = biome.filter((b) => b !== Biome.Ocean).length;
+      return biome.filter((b) => b === Biome.Savanna || b === Biome.Arid).length / land;
+    });
+    expect(Math.min(...share)).toBeLessThan(0.03);
+    expect(Math.max(...share)).toBeGreaterThan(0.12);
+    expect(Math.max(...share)).toBeLessThan(0.35);
   });
 
   it.each(islands)('semilla $seed: hay sitio llano para vivir y las paredes son la excepción', ({ height }) => {

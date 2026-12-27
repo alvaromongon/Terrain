@@ -1,4 +1,4 @@
-import { BIOMES, Biome, classify, type RainBands } from './biomes';
+import { BIOMES, Biome, classify, rainBands, type RainBands } from './biomes';
 import { accumulate, buildRiverField, computeDrainage, erode, RIVER_CURRENT_SCALE, riverDistance, shapeRivers, traceRivers, type River, type RiverField } from './hydrology';
 import { buildSeaFloor, findLandings } from './sea';
 import { FLOOD_RARE, FLOOD_YEARLY, floodRisk, markPermanent } from './seasons';
@@ -63,17 +63,15 @@ const SUMMIT: Record<Volcanism, number> = { active: 1, dormant: 0.8, none: 0.58 
 
 export function generateIsland(seed: number, size = 512): Island {
   const { height, volcanoes } = buildHeight(seed, size);
-  const rain = buildRain(height, size);
+  const rain = buildRain(height, size, seed);
 
   const net = computeDrainage(height, size, seed);
   const flow = rain.slice();
   accumulate(flow, net);
   // Las depresiones interiores se han rellenado, así que lo que queda <= 0 es océano.
 
-  const land = Float32Array.from(net.order.subarray(net.seaCount), (i) => rain[i]).sort();
-  const at = (f: number) => land[Math.floor(land.length * f)];
-  // Umbrales por percentil: toda isla ofrece zonas secas y húmedas con las que jugar.
-  const bands: RainBands = { arid: at(0.18), dry: at(0.42), wet: at(0.7) };
+  const land = Float32Array.from(net.order.subarray(net.seaCount), (i) => rain[i]);
+  const bands = rainBands(land.reduce((a, b) => a + b, 0) / land.length);
 
   const biome = new Uint8Array(size * size);
   for (let i = 0; i < biome.length; i++) biome[i] = classify(height[i], rain[i], bands, ashAt(volcanoes, (i % size) / size, ((i / size) | 0) / size));
@@ -173,8 +171,11 @@ function buildHeight(seed: number, size: number): { height: Float32Array; volcan
   return { height, volcanoes };
 }
 
+/** Parte de la lluvia que cae igual en toda la isla, como en el mar: poca en unas, como las Marquesas; más en otras, como Fiyi. */
+const SEA_RAIN = { least: 0.05, most: 0.3 };
+
 /** Alisios del oeste: el aire se carga sobre el mar y descarga al subir las montañas. */
-function buildRain(height: Float32Array, n: number): Float32Array {
+function buildRain(height: Float32Array, n: number, seed: number): Float32Array {
   const scale = 512 / n;
   let rain = new Float32Array(n * n);
   for (let y = 0; y < n; y++) {
@@ -198,6 +199,14 @@ function buildRain(height: Float32Array, n: number): Float32Array {
     rain = boxBlur(rain, n, radius, 1);
     rain = boxBlur(rain, n, radius, n);
   }
+  let [total, cells] = [0, 0];
+  for (let i = 0; i < rain.length; i++) {
+    if (height[i] <= 0) continue;
+    total += rain[i];
+    cells++;
+  }
+  const part = SEA_RAIN.least + (SEA_RAIN.most - SEA_RAIN.least) * hash2(seed, 61);
+  for (let i = 0; i < rain.length; i++) rain[i] = (1 - part) * rain[i] + (part * total) / cells;
   return rain;
 }
 

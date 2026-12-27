@@ -46,6 +46,8 @@ describe('suelo', () => {
   });
 
   it('la lava antigua mejora el suelo, y donde llueve mucho más que en lo seco', () => {
+    // Un volcán activo con lava en la selva y en la sabana.
+    const active = generateIsland(4, SIZE);
     // Misma isla, con y sin lava, para no confundirla con la pendiente o el frío.
     const mean = (wanted: (biome: number) => boolean, lava: boolean) => {
       const values = Array.from(active.fertility).filter((f, i) =>
