@@ -52,7 +52,8 @@ describe('animales a ras de suelo', () => {
     for (const { x, y, height, tree } of sites) {
       trees.set(tree!, (trees.get(tree!) ?? 0) + 1);
       expect(height).toBeGreaterThan(0.35);
-      expect(Math.hypot(x - (tree! % SIZE), y - ((tree! / SIZE) | 0))).toBeLessThan(4);
+      // El borde de la copa de la mayor higuera, más lo que se pierde al redondear el tronco a su celda.
+      expect(Math.hypot(x - (tree! % SIZE), y - ((tree! / SIZE) | 0))).toBeLessThan(5);
     }
     expect(trees.size).toBeGreaterThan(20);
     expect(Math.min(...trees.values())).toBeGreaterThanOrEqual(7);
