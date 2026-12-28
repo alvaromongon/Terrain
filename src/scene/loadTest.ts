@@ -18,6 +18,8 @@ type Land = Pick<Island, 'height' | 'riverField' | 'size'>;
 
 /** Centro del poblado, en la isla de la prueba (semilla `tres`), y personas por casa. */
 const CENTRE = { x: 115, y: 256 };
+/** La selva más espesa de esa isla: la vista de cerca que más cuesta. */
+export const JUNGLE = { x: 167, y: 243 };
 const PER_HOUSE = 5;
 /** Celdas por segundo que anda una persona. */
 const PACE = 0.6;
@@ -112,11 +114,11 @@ class Village {
   spent = 0;
   steps = 0;
 
-  constructor(private readonly island: Island, people: number, scene: Scene) {
-    this.crowd = new Crowd(island, people, CENTRE);
+  constructor(private readonly island: Island, people: number, centre: { x: number; y: number }, scene: Scene) {
+    this.crowd = new Crowd(island, people, centre);
     // Las casas ocupan lo mismo que la gente.
     const homes = people / PER_HOUSE;
-    const spread = new Crowd(island, people, CENTRE);
+    const spread = new Crowd(island, people, centre);
     this.houses = house(scene);
     this.people = person(scene);
     const placed = new Float32Array(homes * 16);
@@ -171,8 +173,9 @@ export interface Sample {
 }
 
 const VIEWS = [
-  { name: 'Poblado', radius: 20, beta: 1.05 },
-  { name: 'Isla entera', radius: 190, beta: 0.86 },
+  { name: 'Poblado', radius: 20, beta: 1.05, centre: CENTRE },
+  { name: 'Isla entera', radius: 190, beta: 0.86, centre: CENTRE },
+  { name: 'Selva de cerca', radius: 6, beta: 1.25, centre: JUNGLE },
 ] as const;
 const CROWDS = [0, 1000, 5000, 20000] as const;
 
@@ -199,7 +202,7 @@ async function settle(view: IslandView): Promise<void> {
 }
 
 /** Pasa todas las cargas por todas las vistas. Rechaza si la página deja de verse: los números no valdrían. */
-export async function runLoadTest(view: IslandView, island: Island, progress: (done: number, total: number) => void): Promise<Sample[]> {
+export async function runLoadTest(view: IslandView, island: Island, progress: (done: number, total: number) => void): Promise<{ samples: Sample[]; machine: string }> {
   const { scene, camera: { camera } } = view;
   const samples: Sample[] = [];
   let hidden = document.hidden;
@@ -207,16 +210,20 @@ export async function runLoadTest(view: IslandView, island: Island, progress: (d
   document.addEventListener('visibilitychange', watch);
   let village: Village | null = null;
   const walk = scene.onBeforeRenderObservable.add(() => village?.update(Math.min(0.1, view.engine.getDeltaTime() / 1000)));
+  // Sin tocar la pantalla más de un minuto, un móvil se bloquearía a mitad de la medida.
+  const awake = await navigator.wakeLock?.request('screen').catch(() => null);
   view.fixResolution(true);
+  // Con la resolución ya fijada: es a la que se mide.
+  const machine = machineOf(view);
   try {
-    for (const { name, radius, beta } of VIEWS) {
+    for (const { name, radius, beta, centre } of VIEWS) {
       const n = island.size;
-      camera.target.set(radius > 100 ? 0 : toWorldX(CENTRE.x, n), 0, radius > 100 ? 0 : toWorldZ(CENTRE.y, n));
+      camera.target.set(radius > 100 ? 0 : toWorldX(centre.x, n), 0, radius > 100 ? 0 : toWorldZ(centre.y, n));
       Object.assign(camera, { radius, beta, alpha: -Math.PI / 2 });
       await settle(view);
       for (const people of CROWDS) {
         progress(samples.length, VIEWS.length * CROWDS.length);
-        village = people ? new Village(island, people, scene) : null;
+        village = people ? new Village(island, people, centre, scene) : null;
         for (const until = performance.now() + 700; performance.now() < until; ) await frame();
         const frames: number[] = [];
         let previous = await frame();
@@ -240,11 +247,12 @@ export async function runLoadTest(view: IslandView, island: Island, progress: (d
         village = null;
       }
     }
-    return samples;
+    return { samples, machine };
   } finally {
     village?.dispose();
     scene.onBeforeRenderObservable.remove(walk);
     view.fixResolution(false);
+    void awake?.release();
     document.removeEventListener('visibilitychange', watch);
   }
 }
@@ -271,7 +279,7 @@ export function showLoadTest(view: IslandView, island: Island): void {
   document.getElementById('load-test')?.remove();
   const cover = make('section');
   cover.id = 'load-test';
-  const [box, title, text, button] = [make('div'), make('h2', 'Prueba de carga'), make('p', 'Dura unos 45 segundos. Las casas y las personas son de mentira. No cambies de pestaña mientras mide.'), make('button', 'Empezar')];
+  const [box, title, text, button] = [make('div'), make('h2', 'Prueba de carga'), make('p', 'Dura algo más de un minuto. Las casas y las personas son de mentira. No cambies de pestaña mientras mide.'), make('button', 'Empezar')];
   text.setAttribute('role', 'status');
   box.append(title, text, button);
   cover.append(box);
@@ -282,8 +290,7 @@ export function showLoadTest(view: IslandView, island: Island): void {
     button.hidden = true;
     box.querySelectorAll('table, .copy').forEach((e) => e.remove());
     try {
-      const machine = machineOf(view);
-      const samples = await runLoadTest(view, island, (done, total) => (text.textContent = `Midiendo ${done + 1} de ${total}…`));
+      const { samples, machine } = await runLoadTest(view, island, (done, total) => (text.textContent = `Midiendo ${done + 1} de ${total}…`));
       const table = make('table');
       const row = (tag: 'th' | 'td', cells: string[]) => {
         const line = make('tr');

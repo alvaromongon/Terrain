@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { generateIsland } from '../src/gen/island';
+import { generateIsland, TREE_STRIDE } from '../src/gen/island';
 import { hashSeed } from '../src/gen/random';
-import { Crowd, dryLand, pace } from '../src/scene/loadTest';
+import { Crowd, dryLand, JUNGLE, pace } from '../src/scene/loadTest';
 
 describe('prueba de carga', () => {
   it('la gente de mentira anda y no se mete en el agua', () => {
@@ -16,6 +16,14 @@ describe('prueba de carga', () => {
       if (Math.hypot(x - start[k * 2], y - start[k * 2 + 1]) > 0.5) moved++;
     }
     expect(moved).toBeGreaterThan(400);
+  });
+
+  it('la vista de selva cae en tierra y rodeada de árboles', () => {
+    const { trees, ...island } = generateIsland(hashSeed('tres'), 512);
+    expect(dryLand(island, JUNGLE.x, JUNGLE.y)).toBe(true);
+    let near = 0;
+    for (let t = 0; t < trees.length; t += TREE_STRIDE) if (Math.hypot(trees[t] - JUNGLE.x, trees[t + 1] - JUNGLE.y) < 15) near++;
+    expect(near).toBeGreaterThan(100);
   });
 
   it('los FPS bajos salen del peor 5 % de los fotogramas', () => {
