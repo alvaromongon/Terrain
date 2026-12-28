@@ -352,29 +352,48 @@ class Shape implements Body {
   }
 }
 
-/** Mide 2 de ancho; mira hacia +z y lleva las pinzas delante. */
-const CRAB: Body = (() => {
+/** Mide unos 2,5 de ancho; mira hacia +z y lleva las pinzas delante. */
+export const CRAB: Body = (() => {
   const shape = new Shape();
-  const [shell, leg, claw, dark]: Rgb[] = [[0.86, 0.36, 0.2], [0.62, 0.26, 0.17], [0.97, 0.62, 0.36], [0.07, 0.05, 0.05]];
-  const rim = ([[0, 0.5], [0.52, 0.42], [0.68, 0.06], [0.36, -0.42], [-0.36, -0.42], [-0.68, 0.06], [-0.52, 0.42]] as const).map(([x, z]): Point => [x, 0.42, z]);
+  const [shell, hump, belly, leg, foot, claw, tip, dark]: Rgb[] = [
+    [0.86, 0.36, 0.2], [0.68, 0.24, 0.15], [0.8, 0.5, 0.34], [0.66, 0.28, 0.18], [0.45, 0.18, 0.13], [0.97, 0.62, 0.36], [1, 0.86, 0.68], [0.07, 0.05, 0.05],
+  ];
+  // Caparazón abombado: borde, lomo y centro.
+  const rim = ([[0.2, 0.5], [0.52, 0.42], [0.7, 0.1], [0.56, -0.24], [0.28, -0.44], [-0.28, -0.44], [-0.56, -0.24], [-0.7, 0.1], [-0.52, 0.42], [-0.2, 0.5]] as const).map(([x, z]): Point => [x, 0.4, z]);
+  const back = rim.map(([x, , z]): Point => [x * 0.68, 0.62, z * 0.66]);
   rim.forEach((p, k) => {
-    const q = rim[(k + 1) % rim.length];
-    shape.face(shell, p, q, [0, 0.68, 0]);
-    shape.face(leg, p, q, [0, 0.2, 0]);
+    const next = (k + 1) % rim.length;
+    const [q, r, s] = [rim[next], back[k], back[next]];
+    shape.face(shell, p, q, r).face(shell, q, s, r).face(hump, r, s, [0, 0.7, -0.02]).face(belly, p, q, [0, 0.2, 0]);
   });
   for (const side of [-1, 1]) {
-    for (let k = 0; k < 3; k++) {
-      const z = 0.18 - 0.26 * k;
-      const knee: Point = [side * 0.98, 0.55, z - 0.1 * k];
-      shape.face(leg, [side * 0.55, 0.4, z + 0.07], [side * 0.55, 0.4, z - 0.07], knee, 0.15 + 0.3 * k);
-      shape.face(leg, [knee[0], 0.55, knee[2] + 0.06], [knee[0], 0.55, knee[2] - 0.06], [side * 1.2, 0, z - 0.16 * k], 0.15 + 0.3 * k);
+    // Cuatro patas por lado: muslo con dos caras, para que tenga cuerpo, y una punta que se clava.
+    for (let k = 0; k < 4; k++) {
+      const [z, sweep, move] = [0.22 - 0.18 * k, 0.16 - 0.17 * k, 0.15 + 0.22 * k];
+      const [hip, knee, ankle]: Point[] = [[side * 0.5, 0.38, z], [side * (0.98 - 0.05 * k), 0.66 - 0.04 * k, z + sweep], [side * (1.2 - 0.06 * k), 0.3, z + sweep * 1.5]];
+      const shift = ([x, y, w]: Point, up: number, ahead: number): Point => [x, y + up, w + ahead];
+      for (const ahead of [0.07, -0.07]) {
+        shape.face(leg, shift(hip, 0.06, 0), shift(hip, -0.04, ahead), shift(knee, 0.03, 0), move);
+        shape.face(leg, shift(hip, -0.04, ahead), shift(knee, -0.06, ahead * 0.7), shift(knee, 0.03, 0), move);
+      }
+      shape.face(leg, shift(knee, 0.02, 0.05), shift(knee, 0.02, -0.05), ankle, move);
+      shape.face(foot, shift(ankle, 0.05, 0.035), shift(ankle, 0.05, -0.035), [side * (1.27 - 0.06 * k), 0, z + sweep * 1.8], move);
     }
-    // Brazo y pinza abierta.
-    shape.face(leg, [side * 0.45, 0.4, 0.34], [side * 0.6, 0.4, 0.24], [side * 0.72, 0.42, 0.72]);
-    shape.face(claw, [side * 0.86, 0.42, 0.62], [side * 0.56, 0.42, 0.66], [side * 0.58, 0.46, 1.08]);
-    shape.face(claw, [side * 0.86, 0.42, 0.62], [side * 0.62, 0.56, 0.72], [side * 0.36, 0.42, 1]);
-    // Ojos.
-    shape.face(dark, [side * 0.12, 0.45, 0.46], [side * 0.24, 0.45, 0.44], [side * 0.18, 0.78, 0.52]);
+    // Una pinza mayor que la otra. Brazo, palma con lomo y dos dedos abiertos.
+    const big = side > 0 ? 1.2 : 0.9;
+    const wrist: Point = [side * 0.76, 0.42, 0.6];
+    const at = (x: number, y: number, z: number): Point => [wrist[0] + side * x * big, wrist[1] + y * big, wrist[2] + z * big];
+    shape.face(leg, [side * 0.42, 0.4, 0.4], [side * 0.6, 0.4, 0.26], wrist).face(leg, [side * 0.5, 0.5, 0.33], [side * 0.6, 0.4, 0.26], wrist);
+    const [inner, outer, ridge]: Point[] = [at(-0.24, 0, 0.26), at(0.14, 0, 0.22), at(-0.04, 0.17, 0.2)];
+    shape.face(claw, wrist, inner, ridge).face(claw, wrist, outer, ridge).face(claw, inner, outer, ridge).face(leg, wrist, inner, outer);
+    shape.face(claw, at(0.14, 0, 0.22), at(-0.04, 0, 0.27), at(-0.08, 0.02, 0.64)).face(claw, at(0.14, 0, 0.22), ridge, at(-0.08, 0.02, 0.64));
+    shape.face(tip, inner, at(-0.1, 0, 0.27), at(-0.24, 0.02, 0.56)).face(tip, inner, ridge, at(-0.24, 0.02, 0.56));
+    // Ojos en su pedúnculo.
+    const eye: Point = [side * 0.18, 0.72, 0.52];
+    shape.face(leg, [side * 0.12, 0.44, 0.46], [side * 0.24, 0.44, 0.46], eye);
+    const [low, high]: Point[] = [[eye[0], 0.66, eye[2]], [eye[0], 0.84, eye[2]]];
+    const ring = ([[0.07, 0], [-0.035, 0.06], [-0.035, -0.06]] as const).map(([x, z]): Point => [eye[0] + x, 0.75, eye[2] + z]);
+    ring.forEach((p, k) => shape.face(dark, p, ring[(k + 1) % 3], high).face(dark, p, ring[(k + 1) % 3], low));
   }
   return shape;
 })();
