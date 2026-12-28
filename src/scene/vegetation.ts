@@ -943,20 +943,24 @@ function foliage(scene: Scene, name: string, positions: number[], indices: numbe
 }
 
 /** Hojas de una palma simple. */
-const FEW_FRONDS = 5;
+export const FEW_FRONDS = 5;
 const PALM_HEIGHT = 1.5;
 /** Cuánto se vence el tronco a cada altura. */
 const lean = (y: number) => 0.24 * (y / PALM_HEIGHT) ** 2;
 
-/** Corona de hojas en arco. `ribs`: distancia, altura y media anchura de cada tramo; `droop`: cuánto cuelgan las viejas. */
-function rosette(scene: Scene, fronds: number, at: Rgb, ribs: [number, number, number][], droop: number, color: Rgb, part = Part.Frond): Piece {
+/**
+ * Corona de hojas en arco. `ribs`: distancia, altura y media anchura de cada tramo; `droop`: cuánto cuelgan las viejas.
+ * `ribbon`: hojas tan estrechas que, en la planta simple, sobra el nervio.
+ */
+function rosette(scene: Scene, fronds: number, at: Rgb, ribs: [number, number, number][], droop: number, color: Rgb, part = Part.Frond, ribbon = false): Piece {
   // La mínima tiene las hojas de la simple, planas y sin el segundo tramo.
   const remote = fronds === 0;
   const leaves = remote ? FEW_FRONDS : fronds;
   const rows = remote ? [0, 2, 3] : ribs.map((_, k) => k);
-  const sides = remote ? [-1, 1] : [-1, 0, 1];
-  /** `flat`: con el nervio y el segundo tramo donde los deja la mínima. */
-  const spread = (angle: (k: number) => number, level: (k: number) => number, flat = false) => {
+  const simple = fronds === FEW_FRONDS || remote;
+  const sides = remote || (ribbon && simple) ? [-1, 1] : [-1, 0, 1];
+  /** `flat`: con el nervio y el segundo tramo donde los deja la mínima; `even`: solo con el nervio a ras. */
+  const spread = (angle: (k: number) => number, level: (k: number) => number, flat = false, even = flat) => {
     const positions: number[] = [];
     const normals: number[] = [];
     const rib = (k: number, row: number) => {
@@ -974,7 +978,7 @@ function rosette(scene: Scene, fronds: number, at: Rgb, ribs: [number, number, n
         }
         for (const side of sides) {
           // Las hojas viejas cuelgan más, y los bordes más que el nervio.
-          positions.push(at[0] + c * r - s * w * side, y + (side === 0 && !flat ? w * 0.45 : 0), at[2] + s * r + c * w * side);
+          positions.push(at[0] + c * r - s * w * side, y + (side === 0 && !even ? w * 0.45 : 0), at[2] + s * r + c * w * side);
           const n = new Vector3(c * (0.25 + 0.4 * r) - s * side * 0.35, 0.9, s * (0.25 + 0.4 * r) + c * side * 0.35).normalize();
           normals.push(n.x, n.y, n.z);
         }
@@ -995,10 +999,9 @@ function rosette(scene: Scene, fronds: number, at: Rgb, ribs: [number, number, n
       });
     });
   }
-  const simple = fronds === FEW_FRONDS || remote;
   const near = spread((k) => (k / leaves) * Math.PI * 2, (k) => (simple ? droop : (k % 3) * droop));
   // De lejos, las hojas de más se pliegan sobre las de la planta simple; las de la simple, en las de la mínima.
-  const folded = simple ? spread((k) => (k / leaves) * Math.PI * 2, () => droop, true) : spread((k) => (Math.floor((k * FEW_FRONDS) / fronds) / FEW_FRONDS) * Math.PI * 2, () => droop);
+  const folded = simple ? spread((k) => (k / leaves) * Math.PI * 2, () => droop, true) : spread((k) => (Math.floor((k * FEW_FRONDS) / fronds) / FEW_FRONDS) * Math.PI * 2, () => droop, false, ribbon);
   const data = new VertexData();
   Object.assign(data, { positions: near.positions, normals: near.normals, uvs, indices });
   const mesh = new Mesh('fronds', scene);
@@ -1012,26 +1015,28 @@ function rosette(scene: Scene, fronds: number, at: Rgb, ribs: [number, number, n
 /** Distancia a la que una planta de hojas en corona termina de tomar la forma del modelo siguiente. */
 const rangeOf = (fronds: number) => (fronds > FEW_FRONDS ? FULL_RANGE : REMOTE_RANGE);
 
-function fern(scene: Scene, fronds: number): Mesh {
+export function fern(scene: Scene, fronds: number): Mesh {
   return build('fern', [
     limb(scene, [0, 0, 0], [0, 0.95, 0], 0.13, 0.08, [0.24, 0.17, 0.12]),
     rosette(scene, fronds, [0, 0.94, 0], [[0.02, 0, 0.07], [0.32, 0.17, 0.2], [0.68, 0.12, 0.2], [0.94, -0.12, 0.08]], 0.22, [0.36, 0.6, 0.2]),
   ], rangeOf(fronds));
 }
 
-function pandanus(scene: Scene, fronds: number): Mesh {
+export function pandanus(scene: Scene, fronds: number): Mesh {
   const wood: Rgb = [0.5, 0.43, 0.34];
   const heads: Rgb[] = [[0.3, 1, 0.06], [-0.24, 0.88, 0.22], [-0.04, 1.14, -0.28]];
   const fork: Rgb = [0, 0.6, 0];
   return build('pandanus', [
     limb(scene, [0, 0.12, 0], fork, 0.11, 0.09, wood),
-    ...(fronds === 0 ? [] : [...stilts(scene, 5, 0.26, 0.36, 0.05, wood, fronds === FEW_FRONDS ? [0, 0.3, 0] : undefined), ...heads.map((at) => limb(scene, fork, at, 0.08, 0.06, wood))]),
+    // Las raíces, como las del mangle, solo se ven de cerca.
+    ...(fronds > FEW_FRONDS ? stilts(scene, 5, 0.26, 0.36, 0.05, wood, [0, 0.3, 0]) : []),
+    ...(fronds === 0 ? [] : heads.map((at) => limb(scene, fork, at, 0.08, 0.06, wood))),
     // Hojas largas como cintas, sin foliolos.
-    ...heads.map((at) => rosette(scene, fronds, at, [[0.02, 0, 0.045], [0.2, 0.2, 0.05], [0.42, 0.14, 0.04], [0.58, -0.14, 0.008]], 0.5, [0.38, 0.52, 0.27], Part.Crown)),
+    ...heads.map((at) => rosette(scene, fronds, at, [[0.02, 0, 0.045], [0.2, 0.2, 0.05], [0.42, 0.14, 0.04], [0.58, -0.14, 0.008]], 0.5, [0.38, 0.52, 0.27], Part.Crown, true)),
   ], rangeOf(fronds));
 }
 
-function palm(scene: Scene, fronds: number): Mesh {
+export function palm(scene: Scene, fronds: number): Mesh {
   const stem = CreateCylinder('trunk', { height: PALM_HEIGHT, diameterBottom: 0.13, diameterTop: 0.07, tessellation: fronds === 0 ? 3 : 4, subdivisions: fronds === 0 ? 1 : 3, cap: Mesh.NO_CAP }, scene);
   const p = stem.getVerticesData(VertexBuffer.PositionKind)!;
   for (let i = 0; i < p.length; i += 3) {
