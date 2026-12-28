@@ -30,8 +30,10 @@ const UNDERGROWTH_RANGE = 14;
 const CLOSE_RANGE = 12;
 /** Desde aquí, palmeras, helechos y pandanos se dibujan con lo justo para la silueta. */
 const REMOTE_RANGE = 70;
-/** Lado de un bloque de plantas en celdas: menor que el del terreno, para no pasarse mucho de cada distancia. */
-const PLOT = 16;
+/** Lado de un bloque de plantas en celdas: pequeño, para no pintar de cerca muchas que quedan fuera de la pantalla. */
+const PLOT = 8;
+/** Lo que asoman las copas fuera de su bloque. */
+const OVERHANG = 1;
 /**
  * Un bloque cambia de modelo cuando su punto más cercano cruza el límite. Las plantas terminan
  * de transformarse un poco antes, así que el relevo no se ve.
@@ -58,15 +60,16 @@ const THIRST = [0, 0.3, 0.7, 1, 0.75, 0.06, 0.4, 0.05, 0.3, 0, 0, 0];
 const SEASON_STEPS = 12;
 
 interface Plot {
+  id: number;
   cx: number;
   cy: number;
   x: number;
   z: number;
   low: number;
   high: number;
-  /** Esfera que lo contiene, copas incluidas. */
+  /** Caja que lo contiene, copas incluidas: centro y media altura. */
   center: Vector3;
-  reach: number;
+  tall: number;
   visible: boolean;
   /** Por especie. */
   trees: Batch[];
@@ -75,9 +78,12 @@ interface Plot {
   detail: number;
 }
 
-/** Márgenes para entrar y salir de la vista: anticipan el giro y evitan rehacer la lista a cada paso. */
-const ENTER_MARGIN = 3;
-const LEAVE_MARGIN = 7;
+/**
+ * Márgenes para entrar y salir de la vista: evitan rehacer la lista a cada paso. Lo cercano lleva
+ * los modelos caros y va justo; lo lejano cuesta poco y rehacerlo es más lento.
+ */
+const NEAR_MARGIN = { enter: 0.3, leave: 1.5 };
+const FAR_MARGIN = { enter: 3, leave: 7 };
 
 /** Vegetación por bloques; cada modelo es un solo draw call con todos los bloques a la vista que lo usan. */
 export class Vegetation {
@@ -136,16 +142,22 @@ export class Vegetation {
       this.dryness = dryness;
       this.dirty = true;
     }
+    const half = (PLOT / this.island.size) * WORLD * 0.5;
+    const wide = half + OVERHANG;
+    // Lo que asoma la caja de un bloque hacia cada plano; solo la altura cambia de uno a otro.
+    const sides = planes?.map(({ normal: { x, y, z }, d }) => ({ x, y, z, d, wide: wide * (Math.abs(x) + Math.abs(z)), up: Math.abs(y) })) ?? [];
     let built = 0;
     for (const plot of this.plots) {
-      const margin = plot.reach + (plot.visible ? LEAVE_MARGIN : ENTER_MARGIN);
-      const visible = !planes || planes.every((p) => p.dotCoordinate(plot.center) > -margin);
+      const { enter, leave } = plot.detail > 0 ? NEAR_MARGIN : FAR_MARGIN;
+      const margin = plot.visible ? leave : enter;
+      const { x: px, y: py, z: pz } = plot.center;
+      let visible = true;
+      for (const s of sides) if (s.x * px + s.y * py + s.z * pz + s.d <= -(margin + s.wide + plot.tall * s.up)) visible = false;
       if (visible !== plot.visible) {
         plot.visible = visible;
         this.dirty = true;
       }
       if (!visible) continue;
-      const half = (PLOT / this.island.size) * WORLD * 0.5;
       const dx = Math.max(Math.abs(eye.x - plot.x) - half, 0);
       const dz = Math.max(Math.abs(eye.z - plot.z) - half, 0);
       // Hasta la caja del bloque: ninguna de sus plantas puede estar más cerca.
@@ -154,7 +166,7 @@ export class Vegetation {
       let detail = distance < FULL_RANGE * slack(1) ? 1 : distance < REMOTE_RANGE * slack(0) ? 0 : -1;
       if (distance < UNDERGROWTH_RANGE * slack(2)) {
         // Pocos bloques nuevos por fotograma, para no dar tirones.
-        if (!plot.undergrowth && built < 3) {
+        if (!plot.undergrowth && built < 8) {
           plot.undergrowth = this.growUndergrowth(plot.cx, plot.cy);
           built++;
         }
@@ -167,12 +179,12 @@ export class Vegetation {
     }
     if (!this.dirty) return;
     this.dirty = false;
+    const plots = this.plots.filter((p) => p.visible);
     const load = (meshes: (Mesh | null)[], wanted: (p: Plot, kind: number) => boolean, batches: (p: Plot) => Batch[]) => {
-      const plots = this.plots.filter((p) => p.visible);
       meshes.forEach((mesh, k) => {
         if (!mesh) return;
         const used = plots.filter((p) => wanted(p, k) && batches(p)[k].thirst.length > 0);
-        const key = `${dryness}:${used.map((p) => `${p.cx},${p.cy}`).join(' ')}`;
+        const key = `${dryness}:${used.map((p) => p.id).join()}`;
         if (this.loaded.get(mesh) === key) return;
         this.loaded.set(mesh, key);
         fill(mesh, used.map((p) => batches(p)[k]), dryness);
@@ -226,10 +238,10 @@ export class Vegetation {
             high = Math.max(high, h);
           }
         }
-        const half = (PLOT / n) * WORLD * 0.5;
         this.plots.push({
-          center: new Vector3(toWorldX(mx, n), (low + high) / 2, toWorldZ(my, n)),
-          reach: Math.hypot(half, half, (high - low) / 2) + TALLEST, visible: true,
+          id: this.plots.length,
+          center: new Vector3(toWorldX(mx, n), (low + high + TALLEST) / 2, toWorldZ(my, n)),
+          tall: (high - low + TALLEST) / 2, visible: true,
           cx, cy, x: toWorldX(mx, n), z: toWorldZ(my, n), low, high,
           trees: plots.get(cy * side + cx)?.map((b) => b.finish()) ?? Array.from({ length: TREE_KINDS }, () => EMPTY),
           undergrowth: null, detail: 0,
