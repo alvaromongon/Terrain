@@ -88,6 +88,8 @@ export class IslandView {
       const eye = this.camera.camera.globalPosition;
       this.terrain?.update(eye);
       this.critters?.update(this.engine.getDeltaTime() / 1000, eye);
+      // Con la cámara de este fotograma, no la del anterior: así las plantas no aparecen tarde al girar.
+      this.scene.updateTransformMatrix(true);
       this.vegetation?.update(eye, this.scene.frustumPlanes ?? null, this.season.dry);
       this.labels.update();
       this.onHeading(this.camera.heading);
