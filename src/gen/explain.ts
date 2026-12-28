@@ -29,6 +29,29 @@ export function muddiness(before: LifeState, now: LifeState, cell: number): numb
 export const murkiness = (before: LifeState, now: LifeState, at: number) =>
   Math.min(1, Math.max(0, now.mud[at] - 1.6 * before.mud[at]) / 0.04);
 
+/** Barro que echa a los peces: mucho menos del que se ve en el agua. */
+const choking = (before: LifeState, now: LifeState, at: number) => now.mud[at] - 2.5 * before.mud[at] > 0.001;
+
+/** Hasta dónde se busca el arrecife que sufre el agua turbia, en celdas del ecosistema. */
+const REEF_NEAR = 10;
+
+/** Lo que les hace el barro a los peces del arrecife cercano, donde peor están. */
+function reefNews(before: LifeState, now: LifeState, at: number): string {
+  const m = Math.sqrt(now.soil.length);
+  const [x, y] = [at % m, (at / m) | 0];
+  let least = Infinity;
+  for (let j = Math.max(0, y - REEF_NEAR); j <= Math.min(m - 1, y + REEF_NEAR); j++) {
+    for (let i = Math.max(0, x - REEF_NEAR); i <= Math.min(m - 1, x + REEF_NEAR); i++) {
+      const near = j * m + i;
+      if (before.fish[near] > 0.05) least = Math.min(least, now.fish[near] / before.fish[near]);
+    }
+  }
+  if (least === Infinity) return '';
+  return least < 0.95
+    ? `Ese barro llega al arrecife cercano: donde más, queda el ${percent(least)} de los peces`
+    : 'El arrecife cercano aguanta por ahora: el barro le llega muy diluido';
+}
+
 /** Ladera deslizada y árboles o coral rotos a partir de los que se nota. */
 const SCAR_FELT = 0.1;
 const BROKEN_FELT = 0.12;
@@ -61,9 +84,9 @@ export function wildlife(before: LifeState, now: LifeState, cell: number): strin
   }
   const [raptors, raptorsThen] = [now.raptors[at], before.raptors[at]];
   if (raptorsThen > 0.3) {
-    lines.push(`${raptors > 0.7 * raptorsThen ? 'Rapaces: pocas, como siempre; cazan aves y necesitan mucho bosque alrededor'
+    lines.push(`${raptors > 0.7 * raptorsThen ? 'Rapaces: pocas, como siempre; cazan aves y murciélagos y necesitan mucho bosque alrededor'
       : now.birds[at] > 0.8 * before.birds[at] ? 'Faltan rapaces: ya hay aves que cazar, pero crían despacio y son las últimas en volver'
-      : 'Faltan rapaces: con menos aves que cazar, pasan hambre y se van casi todas'}`);
+      : 'Faltan rapaces: con menos aves y murciélagos que cazar, pasan hambre y se van casi todas'}`);
   }
   const [bats, batsThen] = [now.bats[at], before.bats[at]];
   if (batsThen > 0.3) {
@@ -82,10 +105,11 @@ export function wildlife(before: LifeState, now: LifeState, cell: number): strin
   }
   const [fish, fishThen] = [now.fish[at], before.fish[at]];
   if (Math.max(fish, fishThen) > 0.05) {
-    lines.push(`${crowd(fish, 'peces').replace('uchas', 'uchos').replace('lgunas', 'lgunos').replace('ocas', 'ocos')}: ${
-      fish > 0.85 * fishThen ? 'el coral los alimenta y los esconde, y ellos le quitan las algas'
-      : murkiness(before, now, at) > 0.15 ? 'el agua turbia los echa'
-      : now.coral[at] < 0.85 ? 'con menos coral tienen menos comida y refugio' : 'el agua ya está clara y van volviendo'}`);
+    lines.push(fish > 0.85 * fishThen
+      ? `${crowd(fish, 'peces').replace('uchas', 'uchos').replace('lgunas', 'lgunos').replace('ocas', 'ocos')}: el coral los alimenta y los esconde, y ellos le quitan las algas`
+      : `Faltan peces, queda el ${percent(fish / fishThen)}: ${
+        choking(before, now, at) ? 'el barro que traen los ríos los echa'
+        : now.coral[at] < 0.85 ? 'con menos coral tienen menos comida y refugio' : 'el agua ya está clara y van volviendo'}`);
   }
   const [sharks, sharksThen] = [now.sharks[at], before.sharks[at]];
   if (fishThen > 0.05 && sharksThen > 0.3) {
@@ -145,6 +169,11 @@ export function explain(before: LifeState, now: LifeState, cell: number): string
       now.carried[at] + now.sown[at] > SOWN_FELT ? 'los de la selva vieja tardan más de un siglo en volver' : 'casi nadie trae semillas de los de la selva vieja'}`);
   }
   if (soilLeft < 0.97) lines.push(`Ha perdido el ${percent(1 - soilLeft)} del suelo: la lluvia lo arrastró y la roca tarda milenios en reponerlo`);
+  else if (forestLeft < 0.6 && before.soil[at] > 0.5) {
+    // Solo hay suelo tan hondo donde la pendiente es suave.
+    if (before.soil[at] > 0.9) lines.push('El suelo aguanta: la pendiente es suave y la lluvia no coge fuerza para arrastrarlo');
+    else if (now.grass[at] > 0.4) lines.push('El suelo aguanta: la hierba lo sujeta mientras vuelve el bosque');
+  }
   if (now.humus[at] < 0.8 * before.humus[at]) lines.push('Tierra empobrecida: le falta mantillo, que las plantas reponen en unas décadas');
 
   // El clic rara vez cae justo en el cauce: cuenta el río más grande de al lado.
@@ -166,7 +195,11 @@ export function explain(before: LifeState, now: LifeState, cell: number): string
     if (muddiness(before, now, river) > 0.15) lines.push('El río baja turbio: arrastra el suelo perdido ladera arriba');
   }
 
-  if (murkiness(before, now, at) > 0.15) lines.push('Agua turbia: los ríos traen el suelo que ha perdido la isla');
+  if (murkiness(before, now, at) > 0.15) {
+    lines.push('Agua turbia: los ríos traen el suelo que ha perdido la isla');
+    const reef = before.fish[at] > 0.05 ? '' : reefNews(before, now, at);
+    if (reef) lines.push(reef);
+  }
   if (now.coral[at] < 0.9) lines.push(`Queda el ${percent(now.coral[at])} del coral: ${now.bleached[at] > Math.max(BLEACHED_FELT, now.broken[at]) ? 'lo blanqueó el agua caliente de El Niño' : now.broken[at] > BROKEN_FELT ? 'lo rompió el oleaje de un ciclón' : 'el barro le tapa la luz'}, y tarda una o dos décadas en volver`);
   return lines;
 }
