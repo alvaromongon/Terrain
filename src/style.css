@@ -9,6 +9,9 @@
 [hidden] { display: none !important; }
 html, body { height: 100%; overflow: hidden; background: #9cc7d4; }
 #view { width: 100%; height: 100%; display: block; outline: none; touch-action: none; cursor: grab; }
+/* El cursor dice lo que hará un clic: informarse de un sitio o cerrar lo que está abierto. */
+#view[data-click=inspect] { cursor: help; }
+#view[data-click=close] { cursor: default; }
 #view:active { cursor: grabbing; }
 
 #title {
@@ -58,6 +61,10 @@ button:disabled { opacity: .55; cursor: default; }
 .legend i.soil-fair { background: #e6b338; }
 .legend i.soil-poor { background: #f2e0b3; }
 .legend i.soil-none { background: #807a78; }
+.legend i.slope-flat { background: #9ecc85; }
+.legend i.slope-gentle { background: #f7e07a; }
+.legend i.slope-steep { background: #ed8c33; }
+.legend i.slope-cliff { background: repeating-linear-gradient(135deg, #851a1a 0 3px, #cc3d29 3px 6px); }
 .legend i.always { background: #29db6b; }
 .legend i.high { background: repeating-linear-gradient(135deg, #2980f2 0 3px, #f2f2f2 3px 6px); }
 .legend i.rough { background: radial-gradient(#731a0d 35%, #ed731f 40%) 0 0 / 6px 6px; }
@@ -150,9 +157,14 @@ body[data-tool]::after { content: ''; position: fixed; inset: 0; border: 5px sol
 #help { position: fixed; left: 26px; top: 104px; max-width: min(420px, calc(100vw - 340px)); color: #fff; font-size: 13px; text-shadow: 0 1px 6px rgb(10 40 50 / .9); pointer-events: none; }
 #info {
   position: fixed; padding: 8px 12px; background: var(--paper); border-radius: 8px;
-  box-shadow: 0 4px 18px rgb(10 40 50 / .28); pointer-events: none; font-size: 14px; white-space: pre-line; max-width: min(340px, calc(100vw - 24px));
+  box-shadow: 0 4px 18px rgb(10 40 50 / .28); font-size: 14px; max-width: min(340px, calc(100vw - 24px));
 }
-#info strong { display: block; }
+#info strong { display: block; padding-right: 26px; }
+#info p { margin: 0; white-space: pre-line; }
+#info h2 { margin: 8px 0 2px; font-size: 13px; }
+#info ul { margin: 0; padding-left: 16px; }
+#info ul + p, #info p + p { margin-top: 8px; }
+#close { position: absolute; top: 2px; right: 2px; width: 34px; height: 34px; padding: 0; background: none; font-size: 20px; line-height: 1; }
 #status {
   position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 14px 22px;
   background: var(--paper); border-radius: 10px; box-shadow: 0 4px 18px rgb(10 40 50 / .28);

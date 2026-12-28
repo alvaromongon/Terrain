@@ -30,6 +30,13 @@
         <li><i class="soil-poor"></i>Pobre</li>
         <li><i class="soil-none"></i>No se puede cultivar</li>
       </ul>
+      <label class="layer"><input type="checkbox" id="slope" /> Pendiente</label>
+      <ul class="legend" hidden>
+        <li><i class="slope-flat"></i>Llano: el suelo aguanta</li>
+        <li><i class="slope-gentle"></i>Suave</li>
+        <li><i class="slope-steep"></i>Fuerte: sin raíces se pierde suelo</li>
+        <li><i class="slope-cliff"></i>Muy fuerte</li>
+      </ul>
       <label class="layer"><input type="checkbox" id="landing" /> Desembarcos</label>
       <ul class="legend" hidden>
         <li><i class="always"></i>Con cualquier marea</li>
@@ -56,14 +63,14 @@
           <dt>Girar dos</dt><dd>Girar el mapa</dd>
           <dt>Subir o bajar dos a la par</dt><dd>Inclinar la vista</dd>
           <dt>Dos toques</dt><dd>Ir a un sitio</dd>
-          <dt>Un toque</dt><dd>Ver cómo es ese sitio</dd>
+          <dt>Un toque</dt><dd>Ver cómo es ese sitio; otro toque lo cierra</dd>
         </dl>
         <dl class="by-mouse">
           <dt>Arrastrar</dt><dd>Mover el mapa</dd>
           <dt>Rueda</dt><dd>Acercar o alejar</dd>
           <dt>Botón derecho o mayúsculas y arrastrar</dt><dd>Girar e inclinar</dd>
           <dt>Doble clic</dt><dd>Ir a un sitio</dd>
-          <dt>Clic</dt><dd>Ver cómo es ese sitio</dd>
+          <dt>Clic</dt><dd>Ver cómo es ese sitio; otro clic lo cierra</dd>
         </dl>
       </details>
       <details class="group">
@@ -126,7 +133,10 @@
     <p id="help">Arrastra para moverte · rueda para acercarte al cursor · botón derecho o mayúsculas y arrastrar para girar e inclinar · doble clic para ir a un sitio</p>
     <p id="notice" role="status" hidden></p>
     <p id="meter" hidden></p>
-    <output id="info" hidden></output>
+    <section id="info" aria-label="Cómo es este sitio" hidden>
+      <button type="button" id="close" aria-label="Cerrar">×</button>
+      <div id="info-text" role="status"></div>
+    </section>
     <div id="status" role="status">Levantando la isla…</div>
 
     <script type="module" src="/src/main.ts"></script>

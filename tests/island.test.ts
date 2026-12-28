@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { slopeAt, steepness } from '../src/gen/soil';
 import { Biome } from '../src/gen/biomes';
 import { generateIsland, PEAK, TREE_STRIDE } from '../src/gen/island';
 
@@ -95,5 +96,17 @@ describe('generateIsland', () => {
       });
     }
     expect(west / nw).toBeGreaterThan((east / ne) * 1.3);
+  });
+});
+
+describe('pendiente', () => {
+  it('mide lo mismo en cualquier dirección, y en llano da cero', () => {
+    const n = 64;
+    const ramp = (dx: number, dy: number) => Float32Array.from({ length: n * n }, (_, i) => 0.5 + ((i % n) * dx + ((i / n) | 0) * dy) / n);
+    const middle = 32 * n + 32;
+    expect(slopeAt(ramp(0, 0), n, middle)).toBe(0);
+    expect(slopeAt(ramp(1, 0), n, middle)).toBeCloseTo(slopeAt(ramp(0, 1), n, middle));
+    expect(slopeAt(ramp(2, 0), n, middle)).toBeCloseTo(2 * slopeAt(ramp(1, 0), n, middle));
+    expect([0, 0.2, 0.4, 0.8].map(steepness)).toEqual(['flat', 'gentle', 'steep', 'cliff']);
   });
 });

@@ -211,7 +211,7 @@ const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v
  *   que ya no arde, y se comen los brotes: allí el bosque vuelve algo más despacio.
  * - Los peces viven del coral y del agua clara. Donde muere el coral crecen algas, que no dejan sitio al
  *   nuevo; los peces se las comen.
- * - Arriba de la cadena, los tiburones viven de los peces y las rapaces, de las aves. Son pocos y crían
+ * - Arriba de la cadena, los tiburones viven de los peces y las rapaces, de aves y murciélagos. Son pocos y crían
  *   despacio: si faltan presas caen más que ellas y son los últimos en volver.
  * - La crecida de cada año deja limo en las vegas. Muy de vez en cuando, una excepcional cubre también
  *   lo que las rodea: arranca árboles, lleva barro a la laguna y deja un limo que abona unos años.
@@ -755,9 +755,9 @@ export class Ecosystem {
 
   /** Lo que hay para comer alrededor de cada celda. */
   private findPrey(who: 'sharks' | 'raptors'): Float32Array {
-    const { prey, fish, birds, seabirds, size: m } = this;
+    const { prey, fish, birds, seabirds, bats, size: m } = this;
     if (who === 'sharks') prey.set(fish);
-    else for (let i = 0; i < prey.length; i++) prey[i] = birds[i] + 0.5 * seabirds[i];
+    else for (let i = 0; i < prey.length; i++) prey[i] = birds[i] + 0.5 * (seabirds[i] + bats[i]);
     blur(prey, m, HUNT[who]);
     blur(prey, m, HUNT[who]);
     return prey;
@@ -769,7 +769,7 @@ export class Ecosystem {
       const { usual, room } = this.pantry[who];
       usual.set(this.findPrey(who));
       // Con poca comida alrededor no se queda ninguno.
-      for (const i of who === 'sharks' ? this.reefs : this.living) this[who][i] = room[i] = who === 'sharks' ? ramp(0.02, 0.2, usual[i]) : ramp(0.1, 0.6, usual[i]);
+      for (const i of who === 'sharks' ? this.reefs : this.living) this[who][i] = room[i] = who === 'sharks' ? ramp(0.02, 0.2, usual[i]) : ramp(0.15, 0.9, usual[i]);
     }
   }
 

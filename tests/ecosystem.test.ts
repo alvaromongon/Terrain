@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { Biome } from '../src/gen/biomes';
 import { FLOOD_YEARLY } from '../src/gen/seasons';
 import { Ecosystem, fireSurvival, ECO_SCALE, VERY_DRY, type LifeState, type Year } from '../src/gen/ecosystem';
-import { explain, muddiness, streamLeft, wildlife } from '../src/gen/explain';
+import { explain, muddiness, murkiness, residents, streamLeft, wildlife } from '../src/gen/explain';
 import { generateIsland } from '../src/gen/island';
+import { hashSeed } from '../src/gen/random';
 
 const SIZE = 256;
 const islands = [1, 2, 3, 42].map((seed) => generateIsland(seed, SIZE));
@@ -253,7 +254,7 @@ describe('animales', () => {
     const spot = roost(eco);
     fellAround(eco, spot, 5);
     expect(eco.birds[spot]).toBeLessThan(0.1);
-    expect(wildlife(before, eco.state(), base(eco.size, spot))[0]).toMatch(/sin árboles/);
+    expect(wildlife(before, eco.state(), base(eco.size, spot))[0]).toMatch(/Sin árboles/);
     run(eco, 80);
     expect(eco.birds[spot]).toBeGreaterThan(0.8 * before.birds[spot]);
   });
@@ -321,7 +322,7 @@ describe('animales', () => {
     for (const i of reef) eco.coral[i] = 0.05;
     run(eco, 6);
     expect(mean(eco.coral, near)).toBeGreaterThan(1.1 * mean(eco.coral, far));
-    expect(wildlife(eco.state(), eco.state(), base(eco.size, near[0])).join()).toMatch(/guano/);
+    expect(residents(eco.state(), eco.state(), base(eco.size, near[0]))).toMatch(/guano/);
   });
 
   it('un claro grande se cierra más despacio que uno pequeño: las aves no llegan al centro', () => {
@@ -345,7 +346,7 @@ describe('animales', () => {
     const reef = before.fish.map((v, i) => (v > 0 ? i : -1)).filter((i) => i >= 0);
     const worst = reef.reduce((a, b) => (eco.fish[b] < eco.fish[a] ? b : a));
     expect(eco.fish[worst]).toBeLessThan(eco.coral[worst] + 0.01);
-    expect(wildlife(before, eco.state(), base(eco.size, worst))[0]).toMatch(/peces: el agua turbia/);
+    expect(wildlife(before, eco.state(), base(eco.size, worst))[0]).toMatch(/^Queda el \d+ % de los peces: el barro/);
     for (let y = 0; y < 60; y++) {
       eco.step();
       fished.fish.fill(0);
@@ -544,7 +545,7 @@ describe('manglar y cangrejos', () => {
     const [some, none] = [at(eco.state(), 'forest', coast), at(crabless.state(), 'forest', coast)];
     expect(none).toBeGreaterThan(some);
     expect(none).toBeLessThan(1.3 * some);
-    expect(wildlife(settled().state(), settled().state(), base(eco.size, coast[0])).join()).toMatch(/cangrejos de tierra/);
+    expect(residents(settled().state(), settled().state(), base(eco.size, coast[0]))).toMatch(/cangrejos de tierra/);
   });
 });
 
@@ -716,9 +717,11 @@ describe('cadena trófica', () => {
     run(eco, 45);
     expect(kept(eco.birds, before.birds)).toBeGreaterThan(birds + 0.1);
     expect(kept(eco.raptors, before.raptors)).toBeLessThan(kept(eco.birds, before.birds));
-    // Más de un siglo para volver a ser casi las de antes.
+    // Más de un siglo para volver a ser casi las de una isla intacta, que también sufre ciclones.
     run(eco, 90);
-    expect(kept(eco.raptors, before.raptors)).toBeGreaterThan(0.75);
+    const intact = settled();
+    run(intact, 150);
+    expect(kept(eco.raptors, intact.raptors)).toBeGreaterThan(0.85);
   });
 
   it('los tiburones caen después que los peces, y tardan más de una década en volver', () => {
@@ -750,6 +753,40 @@ describe('cadena trófica', () => {
     expect(grazed.algae).toBeLessThan(0.1);
     expect(bare.algae).toBeGreaterThan(0.3);
     expect(bare.coral).toBeLessThan(0.75 * grazed.coral);
+  });
+
+  it('una ladera talada se explica hasta el arrecife: barro, agua turbia y menos peces', () => {
+    const eco = Ecosystem.of(generateIsland(hashSeed('ola'), 512))();
+    const before = eco.state();
+    const at = (i: number) => ((i / 256) | 0) * 2 * 512 + (i % 256) * 2;
+    for (const [dx, dy] of [[-7, -7], [7, -7], [-7, 7], [7, 7]]) eco.disturb('fell', 195 + dx, 170 + dy, 11);
+    run(eco, 3);
+    const now = eco.state();
+    const told = [...now.mud.keys()].filter((i) => murkiness(before, now, i) > 0.15 && before.fish[i] < 0.05).map((i) => explain(before, now, at(i)).join());
+    expect(told.length).toBeGreaterThan(5);
+    expect(told.filter((text) => /Ese barro llega al arrecife cercano/.test(text)).length).toBeGreaterThan(0.8 * told.length);
+    // Mientras el barro los echa, no puede decir que el agua ya está clara.
+    const worst = [...now.fish.keys()].filter((i) => before.fish[i] > 0.05 && Math.hypot((i % 256) - 67, ((i / 256) | 0) - 78) < 12)
+      .reduce((a, b) => (now.fish[a] / before.fish[a] < now.fish[b] / before.fish[b] ? a : b));
+    expect(wildlife(before, now, at(worst))[0]).toMatch(/Queda el \d+ % de los peces: el barro/);
+  });
+
+  it('donde todo sigue igual no hay nada que contar, solo quién vive allí', () => {
+    const now = settled().state();
+    const wooded = [...now.birds.keys()].filter((i) => now.birds[i] > 0.8 && now.bats[i] > 0.8);
+    for (const i of wooded.filter((_, k) => k % 97 === 0)) {
+      expect(wildlife(now, now, base(256 / ECO_SCALE, i))).toEqual([]);
+      expect(residents(now, now, base(256 / ECO_SCALE, i))).toMatch(/^Viven aquí: aves/);
+    }
+  });
+
+  it('si el suelo aguanta sin bosque, dice por qué', () => {
+    const eco = settled();
+    const before = eco.state();
+    const flat = [...before.soil.keys()].filter((i) => before.soil[i] > 0.95 && before.forest[i] > 0.8 && before.mangrove[i] === 0)[0];
+    eco.disturb('fell', (flat % eco.size) * 2, ((flat / eco.size) | 0) * 2, 8);
+    run(eco, 5);
+    expect(explain(before, eco.state(), base(eco.size, flat)).join()).toMatch(/El suelo aguanta: en llano/);
   });
 
   it('sin tocar la isla, los depredadores aguantan dos siglos', () => {

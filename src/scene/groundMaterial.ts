@@ -14,7 +14,7 @@ import { RIVER_CURRENT_SCALE } from '../gen/hydrology';
 import type { Island } from '../gen/island';
 import { hash2 } from '../gen/random';
 import { Landing } from '../gen/sea';
-import { SOIL_STEPS } from '../gen/soil';
+import { SLOPE_STEPS, SOIL_STEPS } from '../gen/soil';
 import type { LifeMap } from './lifeMap';
 import { shoreGlsl, surfTime, type ShoreMaps } from './shore';
 import { seaLevel, WORLD } from './space';
@@ -30,6 +30,8 @@ export interface SeasonState {
   landing: number;
   /** Capa de calidad del suelo. */
   soil: number;
+  /** Capa de pendiente. */
+  slope: number;
   /** Zona señalada para talar (1) o quemar (2), en unidades de escena; 0 si no hay. */
   aim: { x: number; z: number; radius: number; kind: number };
 }
@@ -59,12 +61,13 @@ class GroundPlugin extends MaterialPluginBase {
   }
   override getUniforms() {
     return { 
-      ubo: [{ name: 'groundState', size: 4, type: 'vec4' }, { name: 'coastState', size: 4, type: 'vec4' }, { name: 'aimState', size: 4, type: 'vec4' }],
-      fragment: 'uniform vec4 groundState; uniform vec4 coastState; uniform vec4 aimState;',
+      ubo: [{ name: 'groundState', size: 4, type: 'vec4' }, { name: 'coastState', size: 4, type: 'vec4' }, { name: 'aimState', size: 4, type: 'vec4' }, { name: 'slopeState', size: 1, type: 'float' }],
+      fragment: 'uniform vec4 groundState; uniform vec4 coastState; uniform vec4 aimState; uniform float slopeState;',
     };
   }
   override bindForSubMesh(uniforms: UniformBuffer): void {
     const { dry, flood, risk, tide, landing, soil, aim } = this.season;
+    uniforms.updateFloat('slopeState', this.season.slope);
     uniforms.updateFloat4('aimState', aim.x, aim.z, aim.radius, aim.kind);
     uniforms.updateFloat4('groundState', surfTime(), dry, flood, risk);
     uniforms.updateFloat4('coastState', seaLevel(tide), landing, 1 - tide, soil);
@@ -264,6 +267,18 @@ ${shoreGlsl(this.size)}`,
         float seeds = mix(1.0 - smoothstep(0.35, 0.5, length(stipple)), 0.2, smoothstep(0.5, 1.2, px));
         land = mix(land, mix(vec3(0.05, 0.36, 0.20), vec3(0.75, 0.95, 0.55), seeds), smoothstep(-soften, soften, worth - ${SOIL_STEPS[3].toFixed(3)}));
         baseColor.rgb = mix(baseColor.rgb, land, coastState.w * 0.9 * shore * (1.0 - river) * (1.0 - flooded * 0.7));
+        }
+
+        // Capa de pendiente: cuanto más fuerte, más roja; lo más empinado, a rayas.
+        if (slopeState > 0.001) {
+        float incline = length(slopeNormal.xz) / max(slopeNormal.y, 0.05);
+        float melt = clamp(fwidth(incline), 0.01, 0.06);
+        vec3 tilt = vec3(0.62, 0.80, 0.52);
+        tilt = mix(tilt, vec3(0.97, 0.88, 0.48), smoothstep(-melt, melt, incline - ${SLOPE_STEPS[0].toFixed(3)}));
+        tilt = mix(tilt, vec3(0.93, 0.55, 0.20), smoothstep(-melt, melt, incline - ${SLOPE_STEPS[1].toFixed(3)}));
+        float hatch = mix(smoothstep(0.35, 0.5, abs(fract((cell.x + cell.y) * 0.45) - 0.5) * 2.0), 0.5, smoothstep(0.5, 1.2, px));
+        tilt = mix(tilt, mix(vec3(0.52, 0.10, 0.10), vec3(0.80, 0.24, 0.16), hatch), smoothstep(-melt, melt, incline - ${SLOPE_STEPS[2].toFixed(3)}));
+        baseColor.rgb = mix(baseColor.rgb, tilt, slopeState * 0.88 * shore * (1.0 - river) * (1.0 - flooded * 0.7));
         }
 
         // Lo que se va a talar o quemar: borde nítido y un velo dentro.

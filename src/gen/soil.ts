@@ -44,3 +44,22 @@ export const SOIL_STEPS = [0.08, 0.28, 0.48, 0.68] as const;
 const LEVELS: readonly SoilLevel[] = ['none', 'poor', 'fair', 'good', 'rich'];
 
 export const soilLevel = (fertility: number): SoilLevel => LEVELS[SOIL_STEPS.filter((step) => fertility >= step).length];
+
+/** De más suave a más fuerte: a partir de `steep`, sin raíces la lluvia se lleva el suelo. */
+export type Steepness = 'flat' | 'gentle' | 'steep' | 'cliff';
+export const SLOPE_STEPS = [0.12, 0.3, 0.6] as const;
+
+/** Celdas entre las que se mide la pendiente: una del ecosistema. */
+const SPAN = 2;
+
+/** Pendiente en tanto por uno, a la escala con la que el ecosistema calcula lo que arrastra la lluvia. */
+export function slopeAt(height: Float32Array, n: number, cell: number): number {
+  const [x, y] = [cell % n, (cell / n) | 0];
+  const at = (px: number, py: number) => Math.max(0, height[Math.min(n - 1, Math.max(0, py)) * n + Math.min(n - 1, Math.max(0, px))]);
+  const gx = at(x + SPAN, y) - at(x - SPAN, y);
+  const gy = at(x, y + SPAN) - at(x, y - SPAN);
+  return (Math.sqrt(gx * gx + gy * gy) * (n / SPAN) * PEAK) / 2;
+}
+
+export const steepness = (slope: number): Steepness =>
+  slope < SLOPE_STEPS[0] ? 'flat' : slope < SLOPE_STEPS[1] ? 'gentle' : slope < SLOPE_STEPS[2] ? 'steep' : 'cliff';
