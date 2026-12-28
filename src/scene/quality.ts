@@ -19,7 +19,7 @@ export class AdaptiveResolution {
   private raisedAt = -Infinity;
   private lowerFrom = 0;
 
-  constructor(private readonly max: number) {
+  constructor(readonly max: number) {
     this.ratio = max;
   }
 

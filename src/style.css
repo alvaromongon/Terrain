@@ -234,3 +234,14 @@ body[data-tool]::after { content: ''; position: fixed; inset: 0; border: 5px sol
   #info { right: auto; max-width: 400px; }
 }
 @media (prefers-reduced-motion: reduce) { #status, .label { transition: none; } }
+
+/* Prueba de carga: tapa la isla para que nada mueva la cámara mientras mide. */
+#load-test { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: 12px; }
+#load-test > div { max-width: 460px; max-height: 100%; overflow: auto; padding: 14px; background: var(--paper); border-radius: 10px; }
+#load-test h2 { font-size: 17px; }
+#load-test p { margin: 4px 0 10px; font-size: 13px; overflow-wrap: anywhere; }
+#load-test table { width: 100%; margin-bottom: 10px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+#load-test :is(th, td) { padding: 3px 4px; text-align: right; }
+#load-test :is(th, td):first-child { text-align: left; }
+#load-test button { padding: 0 14px; margin-right: 8px; }
+.load-testing :is(#title, #controls, #years, #panel, #turn, #mode, #info, #notice, #labels) { display: none; }

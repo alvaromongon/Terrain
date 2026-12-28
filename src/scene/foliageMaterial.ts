@@ -21,6 +21,8 @@ import { detailTexture } from './groundMaterial';
 export const enum Part {
   /** Roca: cada una se talla distinta según dónde está. */
   Stone = 2,
+  /** Tronco visto de cerca, con la corteza agrietada. */
+  Bark = 1.2,
   Solid = 1,
   /** Se mece con el viento: hierba. */
   Blade = 0.8,
@@ -183,6 +185,16 @@ class FoliagePlugin extends MaterialPluginBase {
           baseColor.rgb *= 1.0 + (grain.b - 0.5) * 0.8 + (veins - 0.5) * 0.45;
           float moss = damp * smoothstep(0.45, 0.8, face.y + (grain.b - 0.5) * 0.9);
           baseColor.rgb = mix(baseColor.rgb, vec3(0.25, 0.38, 0.13) * (0.7 + 0.7 * grain.b), moss * 0.85);
+        } else if (vPart > 1.1) {
+          // Grietas a lo largo del tronco. Se borran antes de que lo releve el modelo sin corteza.
+          float rough = 1.0 - smoothstep(5.0, 10.0, length(vEyePosition.xyz - vPositionW));
+          vec3 facing = normalize(vFacing);
+          facing *= facing;
+          vec2 fine = vec2(7.0, 0.9);
+          float bark = texture2D(leafNoise, vSpot.xy * fine).b * facing.z + texture2D(leafNoise, vSpot.zy * fine).b * facing.x
+                     + texture2D(leafNoise, vSpot.xz * fine.x).b * facing.y;
+          float crack = smoothstep(0.52, 0.3, bark);
+          baseColor.rgb *= 1.0 + rough * ((bark - 0.5) * 0.7 - 0.22 * crack);
         } else if (vPart < 0.3) {
           // u va de borde a borde y v del tallo a la punta.
           float across = abs(vSprig.x * 2.0 - 1.0), along = vSprig.y;

@@ -21,6 +21,8 @@ npm run dev
 
 **Controles:** arrastrar o WASD para moverse, rueda o pellizco para acercarse a lo que señala el cursor, botón derecho (o mayúsculas y arrastrar) para girar e inclinar alrededor de ese punto, doble clic para ir a un sitio, brújula para volver al norte y clic para consultar el terreno. Q/E también giran. Con los dedos: uno desplaza; dos acercan, giran o, deslizando ambos en vertical, inclinan la vista.
 
+**Prueba de carga:** con `?carga` en la dirección se mide cuánto aguanta el equipo con hasta 20.000 personas y 4.000 casas de mentira, en un poblado, con la isla entera y en la selva de cerca (`src/scene/loadTest.ts`). No envía nada: el resultado se copia a mano.
+
 ## Cómo se genera una isla
 
 1. **Forma y levantamiento** (`src/gen/island.ts`): ruido de gradiente deformado, a media resolución, más el escudo de los volcanes, si los hay (`src/gen/volcanoes.ts`). La semilla decide la clase de isla: 35 % con un volcán activo, que conserva el cono, el cráter y la lava; 40 % con calderas apagadas; 25 % sin volcán reconocible. Cuanto más vieja, más baja.
@@ -39,7 +41,7 @@ La isla se divide en bloques de 32×32 celdas (`src/scene/chunks.ts`) y cada uno
 |---|---|---|---|
 | Lejos | Media resolución | Árboles simplificados | Cumbres y ríos principales |
 | Media | Malla base (80 m) | Árboles completos | Todos los nombres |
-| Cerca | Hasta 20 m, con relieve fino | Hierba, arbustos y rocas | Sin nombres |
+| Cerca | Hasta 20 m, con relieve fino | Hierba, arbustos y rocas; troncos con corteza, ramas y raíces en los árboles de hoja ancha y los mangles | Sin nombres |
 
 El detalle cercano se calcula al acercarse, en el worker y a partir de la semilla. Es **solo visual**: las reglas del juego usan siempre la malla base (`Island`).
 
