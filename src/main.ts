@@ -3,11 +3,11 @@ import type { Island } from './gen/island';
 import { hashSeed } from './gen/random';
 import { isCoast, Landing, navigable, seaZone, TIDE_RANGE, type SeaZone } from './gen/sea';
 import type { LifeMessage, WorkerRequest, WorkerResponse } from './gen/worker';
-import { soilLevel, type SoilLevel } from './gen/soil';
+import { slopeAt, soilLevel, steepness, type SoilLevel, type Steepness } from './gen/soil';
 import { fineAshAt, oldLavaAt, type Volcanism } from './gen/volcanoes';
 import { FLOOD_YEARLY, floodLevel, isTorrent, permanentWaterDistance, type FloodLevel, type Season } from './gen/seasons';
 import { ECO_SCALE, type Asked, type Disturbance, type LifeState, VERY_DRY } from './gen/ecosystem';
-import { groundLeft, ASH_BOOST, DRY_BED, explain, LOAM_BOOST, LOAM_FELT, wildlife, streamLeft } from './gen/explain';
+import { groundLeft, ASH_BOOST, DRY_BED, explain, LOAM_BOOST, LOAM_FELT, residents, wildlife, streamLeft } from './gen/explain';
 import { braked, Clock, dateAt, DEFAULT_PACE, PACES, seasonAt, tideAt, weatherAt } from './clock';
 import { islandName } from './names';
 import { IslandView } from './scene/view';
@@ -21,6 +21,7 @@ const canvas = $<HTMLCanvasElement>('view');
 const seedInput = $<HTMLInputElement>('seed');
 const status = $('status');
 const info = $('info');
+const infoText = $('info-text');
 
 let view: IslandView | null = null;
 let worker: Worker | null = null;
@@ -291,7 +292,9 @@ for (const button of tools) {
 undo.addEventListener('click', () => ask({ type: 'undo' }));
 $('done').addEventListener('click', () => setTool(null));
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') setTool(null);
+  if (e.key !== 'Escape') return;
+  if (tool) setTool(null);
+  else info.hidden = true;
 });
 
 const VOLCANISM_TEXT: Record<Volcanism, string> = {
@@ -308,7 +311,7 @@ function describe({ seed, height, rivers, volcanism }: Island): void {
   document.title = `${name} · Terrain`;
 }
 
-const LAYERS = ['soil', 'landing', 'risk'] as const;
+const LAYERS = ['soil', 'slope', 'landing', 'risk'] as const;
 const showLayers = () => {
   for (const id of LAYERS) {
     const box = $<HTMLInputElement>(id);
@@ -339,11 +342,20 @@ const ZONE_NAME: Record<SeaZone, string> = {
   open: 'Mar abierto', shelf: 'Mar costero', lagoon: 'Laguna', reef: 'Arrecife', flat: 'Bajío',
 };
 
-function seaReport(island: Island, cell: number): string {
+/** Lo que se cuenta de un sitio: cómo es, qué le ha pasado y quién vive en él. */
+interface Report {
+  facts: string[];
+  changes: string[];
+  life: string;
+}
+const lifeReport = (cell: number): Pick<Report, 'changes' | 'life'> =>
+  origin && life ? { changes: [...explain(origin, life, cell), ...wildlife(origin, life, cell)], life: residents(origin, life, cell) } : { changes: [], life: '' };
+
+function seaReport(island: Island, cell: number): Report {
   const passage = island.height[cell] > -TIDE_RANGE ? 'Al descubierto con marea baja'
     : navigable(island, true)[cell] ? 'Navegable con cualquier marea'
     : navigable(island, false)[cell] ? 'Navegable solo con marea alta' : 'Las canoas no pueden pasar';
-  return [passage, ...(origin && life ? [...wildlife(origin, life, cell), ...explain(origin, life, cell)] : [])].join('\n');
+  return { facts: [passage], ...lifeReport(cell) };
 }
 
 const FLOOD_TEXT: Record<FloodLevel, string> = {
@@ -377,20 +389,44 @@ function soilReport({ fertility, flood, volcanoes, size }: Island, cell: number)
   return SOIL_TEXT[level] + (level !== 'none' && level !== 'poor' && reasons.length ? `: ${reasons.join(' y ')}` : '');
 }
 
-/** Lo que importa para asentarse: altura, suelo, crecidas y agua en la estación seca. */
-function siteReport(island: Island, cell: number): string {
+const SLOPE_TEXT: Record<Steepness, string> = {
+  flat: 'Llano', gentle: 'Pendiente suave', steep: 'Pendiente fuerte', cliff: 'Pendiente muy fuerte',
+};
+
+/** Lo que importa para asentarse: altura, pendiente, suelo, crecidas y agua en la estación seca. */
+function siteReport(island: Island, cell: number): Report {
   const h = island.height[cell];
   const runs = (river: number) => !origin || !life || streamLeft(origin, life, river) >= DRY_BED;
   const water = (permanentWaterDistance(island, cell, runs) * MAP_KM) / island.size;
   const distance = water < 0.1 ? 'aquí mismo' : `a ${water.toLocaleString('es', { maximumFractionDigits: 1 })} km`;
-  return [
-    `${Math.round(h * PEAK_METERS)} m · ${Math.round(temperature(h))} °C de media`,
-    soilReport(island, cell),
-    FLOOD_TEXT[floodLevel(island, cell)],
-    ...(origin && life ? [...wildlife(origin, life, cell), ...explain(origin, life, cell)] : []),
-    `Agua todo el año ${distance}`,
-    ...(isCoast(island, cell) ? [LANDING_TEXT[island.landing[cell] as Landing]] : []),
-  ].join('\n');
+  const slope = slopeAt(island.height, island.size, cell);
+  const kind = steepness(slope);
+  const wooded = (life?.forest[lifeCell(island, cell)] ?? 0) > 0.4;
+  return {
+    facts: [
+      `${Math.round(h * PEAK_METERS)} m · ${Math.round(temperature(h))} °C de media`,
+      `${SLOPE_TEXT[kind]}, ${Math.round((Math.atan(slope) * 180) / Math.PI)}°${wooded && (kind === 'steep' || kind === 'cliff') ? ': las raíces sujetan el suelo' : ''}`,
+      soilReport(island, cell),
+      `${FLOOD_TEXT[floodLevel(island, cell)]} · agua todo el año ${distance}`,
+      ...(isCoast(island, cell) ? [LANDING_TEXT[island.landing[cell] as Landing]] : []),
+    ],
+    ...lifeReport(cell),
+  };
+}
+
+function showReport(name: string, { facts, changes, life }: Report, e: PointerEvent): void {
+  const line = (tag: string, text: string) => Object.assign(document.createElement(tag), { textContent: text });
+  const list = document.createElement('ul');
+  list.append(...changes.map((text) => line('li', text)));
+  infoText.replaceChildren(
+    line('strong', name), line('p', facts.join('\n')),
+    ...(changes.length ? [line('h2', 'Qué ha cambiado'), list] : []),
+    ...(life ? [line('p', life)] : []),
+  );
+  info.hidden = false;
+  // Junto al cursor; en pantallas pequeñas, abajo, donde el dedo no lo tapa.
+  info.style.left = small.matches ? '' : `${Math.max(12, Math.min(e.clientX + 14, innerWidth - info.offsetWidth - 12))}px`;
+  info.style.top = small.matches ? '' : `${Math.max(12, Math.min(e.clientY + 14, innerHeight - info.offsetHeight - 12))}px`;
 }
 
 const randomSeed = () => Math.random().toString(36).slice(2, 8);
@@ -439,16 +475,30 @@ $('tilt').addEventListener('click', () => view?.camera.nextTilt());
 // La ayuda sobra en cuanto se empieza a navegar.
 for (const type of ['pointerdown', 'wheel']) canvas.addEventListener(type, () => ($('help').hidden = true), { once: true, passive: true });
 
-// Un clic sin arrastre consulta el terreno.
+/** Lo que haría un clic en un punto del mapa: lo mismo decide el cursor que el clic. */
+type Click = { act: 'close' } | { act: 'none' } | { act: 'inspect' | 'disturb'; island: Island; cell: number };
+function clickAt(x: number, y: number, open: boolean): Click {
+  const cell = view?.cellAt(x, y);
+  if (tool) return cell != null && island && island.height[cell] > 0 ? { act: 'disturb', island, cell } : { act: 'none' };
+  if (open) return { act: 'close' };
+  return cell != null && island ? { act: 'inspect', island, cell } : { act: 'none' };
+}
+
+// Un clic sin arrastre consulta el terreno; con un panel abierto, lo cierra.
 let down = { x: 0, y: 0 };
+let wasOpen = false;
+/** Rueda acumulada con el panel abierto: el trackpad sigue mandando un poco tras cada zoom. */
+let scrolled = 0;
 canvas.addEventListener('pointerdown', (e) => {
   // Con dos dedos no hay clic que valga.
   down = e.isPrimary ? { x: e.clientX, y: e.clientY } : { x: -Infinity, y: 0 };
+  if (e.isPrimary) wasOpen = !info.hidden;
   info.hidden = true;
   if (tool) view?.aim(e.isPrimary && e.button === 0 ? tool : null, e.clientX, e.clientY, REACH);
 });
 // El círculo sigue al ratón; con el dedo sale al apoyarlo, y arrastrar es mover el mapa.
 canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse' && e.buttons === 0) canvas.dataset.click = clickAt(e.clientX, e.clientY, !info.hidden).act;
   if (!tool) return;
   if (e.pointerType === 'mouse') view?.aim(tool, e.clientX, e.clientY, REACH);
   else if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) view?.aim(null);
@@ -456,30 +506,30 @@ canvas.addEventListener('pointermove', (e) => {
 for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
   canvas.addEventListener(type, (e) => (e.pointerType !== 'mouse' || type === 'pointerleave') && view?.aim(null));
 }
-canvas.addEventListener('wheel', () => (info.hidden = true), { passive: true });
+canvas.addEventListener('wheel', (e) => {
+  scrolled += Math.abs(e.deltaY);
+  if (scrolled > 60) info.hidden = true;
+}, { passive: true });
 canvas.addEventListener('dblclick', () => (info.hidden = true));
 // Con una herramienta en la mano, dos toques seguidos no son un viaje.
 window.addEventListener('dblclick', (e) => tool && e.target === canvas && e.stopPropagation(), { capture: true });
 canvas.addEventListener('pointerup', (e) => {
   if (e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
-  const cell = view?.cellAt(e.clientX, e.clientY);
-  if (cell == null || !island) return;
-  if (tool) {
+  const click = clickAt(e.clientX, e.clientY, wasOpen);
+  if (click.act === 'disturb') {
     // Lo que falte por enseñar del año va antes que lo que se le haga ahora.
     reveal();
-    if (island.height[cell] > 0) ask({ type: 'disturb', kind: tool, x: cell % island.size, y: (cell / island.size) | 0, radius: REACH });
-    return;
+    const { cell, island: { size } } = click;
+    ask({ type: 'disturb', kind: tool!, x: cell % size, y: (cell / size) | 0, radius: REACH });
+  } else if (click.act === 'inspect') {
+    const { island, cell } = click;
+    scrolled = 0;
+    if (island.height[cell] > 0) showReport(BIOMES[island.biome[cell]].name, siteReport(island, cell), e);
+    else showReport(ZONE_NAME[seaZone(island, cell)], seaReport(island, cell), e);
   }
-  const h = island.height[cell];
-  const title = document.createElement('strong');
-  title.textContent = h > 0 ? BIOMES[island.biome[cell]].name : ZONE_NAME[seaZone(island, cell)];
-  info.replaceChildren(title);
-  info.append(h > 0 ? siteReport(island, cell) : seaReport(island, cell));
-  info.hidden = false;
-  // Junto al cursor; en pantallas pequeñas, abajo, donde el dedo no lo tapa.
-  info.style.left = small.matches ? '' : `${Math.min(e.clientX + 14, innerWidth - info.offsetWidth - 12)}px`;
-  info.style.top = small.matches ? '' : `${Math.min(e.clientY + 14, innerHeight - info.offsetHeight - 12)}px`;
+  if (e.pointerType === 'mouse') canvas.dataset.click = clickAt(e.clientX, e.clientY, !info.hidden).act;
 });
+$('close').addEventListener('click', () => (info.hidden = true));
 
 // Medidor de rendimiento: tecla F o ?fps en la dirección (útil en el móvil).
 const meter = $('meter');

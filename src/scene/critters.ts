@@ -189,7 +189,7 @@ export function crabSites(island: Pick<Island, 'height' | 'biome' | 'riverField'
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (crabs[(ey + dy) * m + ex + dx] > crabs[home]) home = (ey + dy) * m + ex + dx;
     if (crabs[home] < 0.15) continue;
     // Se ven sobre todo en la playa y entre las raíces del manglar.
-    const crowd = biome[i] === Biome.Mangrove ? 1.3 : biome[i] === Biome.Beach ? 0.8 : 0.12;
+    const crowd = biome[i] === Biome.Mangrove ? 0.4 : biome[i] === Biome.Beach ? 0.25 : 0.03;
     for (let k = crowd * crabs[home]; k > 0; k--) {
       const [chance, x, y, rank] = [rng(), gx + rng() - 0.5, gy + rng() - 0.5, rng()];
       if (chance > k) continue;
@@ -202,11 +202,11 @@ export function crabSites(island: Pick<Island, 'height' | 'biome' | 'riverField'
 
 /** Alto de la copa de cada especie en la que se posan las palomas; las demás no les sirven de percha. */
 const PERCH: Partial<Record<Tree, { top: number; share: number }>> = {
-  [Tree.Broadleaf]: { top: 1.7, share: 0.035 },
-  [Tree.Emergent]: { top: 2.32, share: 0.05 },
+  [Tree.Broadleaf]: { top: 1.7, share: 0.008 },
+  [Tree.Emergent]: { top: 2.32, share: 0.012 },
   // Van a por los higos.
-  [Tree.Fig]: { top: 1.62, share: 0.5 },
-  [Tree.Rata]: { top: 1.44, share: 0.05 },
+  [Tree.Fig]: { top: 1.62, share: 0.12 },
+  [Tree.Rata]: { top: 1.44, share: 0.012 },
 };
 
 /** Copas en las que hay una paloma posada. */
@@ -316,12 +316,12 @@ export class Critters {
     const roosts = roostSites(island, (x, y) => ground.at(x, y)).filter((s) => state.bats[s.home] > 0.3);
     const left = (field: 'crabs' | 'birds' | 'bats', { home, rank }: Site) => this.life![field][home] > rank * this.first![field][home];
     this.swarms = [
-      new Swarm('crabs', burrows, { body: CRAB, pool: 40, range: 13, size: 0.075, tinted: true }, (s) => left('crabs', s), (site, time) => {
+      new Swarm('crabs', burrows, { body: CRAB, pool: 16, range: 13, size: 0.075, tinted: true }, (s) => left('crabs', s), (site, time) => {
         const { x, y, turn, moving } = crabWalk(site.seed, time);
         const [gx, gy] = [site.x + x, site.y + y];
         return { x: toWorldX(gx, n), y: ground.at(gx, gy) + 0.004, z: toWorldZ(gy, n), turn, moving };
       }, n, scene),
-      new Swarm('perched', perches, { body: PIGEON, pool: 24, range: 20, size: 0.55, tinted: false }, (s) => left('birds', s) && map.standing(s.tree!), (site, time) => {
+      new Swarm('perched', perches, { body: PIGEON, pool: 10, range: 20, size: 0.55, tinted: false }, (s) => left('birds', s) && map.standing(s.tree!), (site, time) => {
         // De vez en cuando se gira.
         const beat = Math.floor(time / 4 + site.seed * 0.37);
         return { x: toWorldX(site.x, n), y: site.height, z: toWorldZ(site.y, n), turn: 6.28 * hash2(site.seed, beat - (hash2(site.seed + beat, 3) < 0.6 ? beat % 5 : 0)), moving: false };

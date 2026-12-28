@@ -13,7 +13,7 @@ import { Biome } from '../gen/biomes';
 import { riverDistance } from '../gen/hydrology';
 import { Tree, TREE_KINDS, TREE_STRIDE, type Island } from '../gen/island';
 import { createRng, type Rng } from '../gen/random';
-import { CHUNK, chunkVisible, DetailedGround } from './chunks';
+import { chunkVisible, DetailedGround } from './chunks';
 import { createFoliageMaterial, FAR, FAR_COLOR, FAR_NORMAL, Part } from './foliageMaterial';
 import type { SeasonState } from './groundMaterial';
 import { elevation, toWorldX, toWorldZ, WORLD } from './space';
@@ -26,6 +26,10 @@ const BARK: Rgb = [0.42, 0.32, 0.23];
 /** Distancia hasta la que se ven árboles completos, y hasta la que aparece el sotobosque. */
 const FULL_RANGE = 28;
 const UNDERGROWTH_RANGE = 14;
+/** Desde aquí, palmeras, helechos y pandanos se dibujan con lo justo para la silueta. */
+const REMOTE_RANGE = 70;
+/** Lado de un bloque de plantas en celdas: menor que el del terreno, para no pasarse mucho de cada distancia. */
+const PLOT = 16;
 /**
  * Un bloque cambia de modelo cuando su punto más cercano cruza el límite. Las plantas terminan
  * de transformarse un poco antes, así que el relevo no se ve.
@@ -65,18 +69,20 @@ interface Plot {
   /** Por especie. */
   trees: Batch[];
   undergrowth: Batch[] | null;
-  /** 0 árboles simples, 1 completos, 2 con sotobosque. */
+  /** -1 árboles mínimos, 0 simples, 1 completos, 2 con sotobosque. */
   detail: number;
 }
 
 /** Márgenes para entrar y salir de la vista: anticipan el giro y evitan rehacer la lista a cada paso. */
 const ENTER_MARGIN = 3;
-const LEAVE_MARGIN = 10;
+const LEAVE_MARGIN = 7;
 
 /** Vegetación por bloques; cada modelo es un solo draw call con todos los bloques a la vista que lo usan. */
 export class Vegetation {
   private readonly plots: Plot[] = [];
   private readonly simple: Mesh[];
+  /** Los mismos árboles aún más simples; los que ya lo son bastante no están. */
+  private readonly remote: (Mesh | null)[];
   private readonly full: Mesh[];
   private readonly undergrowth: Mesh[];
   private readonly material: StandardMaterial;
@@ -104,8 +110,9 @@ export class Vegetation {
     this.simple = [palm(scene, FEW_FRONDS), build('broadleaf-far', [trunk(scene, 0.7, 0.16), round]), build('conifer-far', [pointed]), build('acacia-far', [trunk(scene, 0.75, 0.12), flat]),
       build('mangrove-far', [trunk(scene, 0.7, 0.1), low]), build('fig-far', [trunk(scene, 0.9, 0.34), wide]), fern(scene, FEW_FRONDS), pandanus(scene, FEW_FRONDS),
       build('rata-far', [trunk(scene, 0.7, 0.13), red]), build('emergent-far', [trunk(scene, 1.6, 0.15), tall])];
+    this.remote = [palm(scene, 0), null, null, null, null, null, fern(scene, 0), pandanus(scene, 0), null, null];
     this.undergrowth = [grass(scene), bush(scene), rock(scene), taro(scene)];
-    for (const mesh of [...this.full, ...this.simple, ...this.undergrowth]) {
+    for (const mesh of this.meshes()) {
       mesh.material = this.material;
       mesh.isPickable = false;
       // Las instancias cambian a menudo: recalcular su caja cada vez sale más caro que dibujarlas.
@@ -122,7 +129,7 @@ export class Vegetation {
       this.dryness = dryness;
       this.dirty = true;
     }
-    let built = false;
+    let built = 0;
     for (const plot of this.plots) {
       const margin = plot.reach + (plot.visible ? LEAVE_MARGIN : ENTER_MARGIN);
       const visible = !planes || planes.every((p) => p.dotCoordinate(plot.center) > -margin);
@@ -131,18 +138,18 @@ export class Vegetation {
         this.dirty = true;
       }
       if (!visible) continue;
-      const half = (CHUNK / this.island.size) * WORLD * 0.5;
+      const half = (PLOT / this.island.size) * WORLD * 0.5;
       const dx = Math.max(Math.abs(eye.x - plot.x) - half, 0);
       const dz = Math.max(Math.abs(eye.z - plot.z) - half, 0);
       // Hasta la caja del bloque: ninguna de sus plantas puede estar más cerca.
       const distance = Math.hypot(dx, dz, Math.max(eye.y - plot.high, plot.low - eye.y, 0));
       const slack = (level: number) => (plot.detail >= level ? 1.15 : 1);
-      let detail = distance < FULL_RANGE * slack(1) ? 1 : 0;
+      let detail = distance < FULL_RANGE * slack(1) ? 1 : distance < REMOTE_RANGE * slack(0) ? 0 : -1;
       if (distance < UNDERGROWTH_RANGE * slack(2)) {
-        // Como mucho un bloque nuevo por fotograma, para no dar tirones.
-        if (!plot.undergrowth && !built) {
+        // Pocos bloques nuevos por fotograma, para no dar tirones.
+        if (!plot.undergrowth && built < 3) {
           plot.undergrowth = this.growUndergrowth(plot.cx, plot.cy);
-          built = true;
+          built++;
         }
         if (plot.undergrowth) detail = 2;
       }
@@ -153,10 +160,11 @@ export class Vegetation {
     }
     if (!this.dirty) return;
     this.dirty = false;
-    const load = (meshes: Mesh[], wanted: (p: Plot) => boolean, batches: (p: Plot) => Batch[]) => {
-      const plots = this.plots.filter((p) => p.visible && wanted(p));
+    const load = (meshes: (Mesh | null)[], wanted: (p: Plot, kind: number) => boolean, batches: (p: Plot) => Batch[]) => {
+      const plots = this.plots.filter((p) => p.visible);
       meshes.forEach((mesh, k) => {
-        const used = plots.filter((p) => batches(p)[k].thirst.length > 0);
+        if (!mesh) return;
+        const used = plots.filter((p) => wanted(p, k) && batches(p)[k].thirst.length > 0);
         const key = `${dryness}:${used.map((p) => `${p.cx},${p.cy}`).join(' ')}`;
         if (this.loaded.get(mesh) === key) return;
         this.loaded.set(mesh, key);
@@ -164,22 +172,27 @@ export class Vegetation {
       });
     };
     load(this.full, (p) => p.detail > 0, (p) => p.trees);
-    load(this.simple, (p) => p.detail === 0, (p) => p.trees);
+    load(this.simple, (p, kind) => p.detail === 0 || (p.detail < 0 && !this.remote[kind]), (p) => p.trees);
+    load(this.remote, (p) => p.detail < 0, (p) => p.trees);
     load(this.undergrowth, (p) => p.detail === 2, (p) => p.undergrowth!);
   }
 
+  private meshes(): Mesh[] {
+    return [...this.full, ...this.simple, ...this.remote.filter((mesh) => mesh !== null), ...this.undergrowth];
+  }
+
   dispose(): void {
-    for (const mesh of [...this.full, ...this.simple, ...this.undergrowth]) mesh.dispose();
+    for (const mesh of this.meshes()) mesh.dispose();
     this.material.dispose();
   }
 
   private plant(): void {
     const { trees, size: n } = this.island;
     const plots = new Map<number, BatchBuilder[]>();
-    const side = Math.ceil(n / CHUNK);
+    const side = Math.ceil(n / PLOT);
     for (let t = 0; t < trees.length; t += TREE_STRIDE) {
       const [gx, gy, kind, scale, tint] = trees.subarray(t, t + TREE_STRIDE);
-      const key = Math.floor(gy / CHUNK) * side + Math.floor(gx / CHUNK);
+      const key = Math.floor(gy / PLOT) * side + Math.floor(gx / PLOT);
       if (!plots.has(key)) plots.set(key, Array.from({ length: TREE_KINDS }, () => new BatchBuilder()));
       const light = 0.8 + 0.4 * ((tint * 7) % 1);
       plots.get(key)![kind].add(
@@ -194,18 +207,18 @@ export class Vegetation {
     // También los bloques sin árboles pueden tener hierba y rocas.
     for (let cy = 0; cy < side; cy++) {
       for (let cx = 0; cx < side; cx++) {
-        if (!chunkVisible(this.island, cx, cy)) continue;
-        const [mx, my] = [(cx + 0.5) * CHUNK, (cy + 0.5) * CHUNK];
+        if (!chunkVisible(this.island, cx, cy, PLOT)) continue;
+        const [mx, my] = [(cx + 0.5) * PLOT, (cy + 0.5) * PLOT];
         // Altura mínima y máxima, para saber si asoma en pantalla.
         let [low, high] = [Infinity, 0];
-        for (let y = cy * CHUNK; y <= Math.min(n - 1, (cy + 1) * CHUNK); y += 2) {
-          for (let x = cx * CHUNK; x <= Math.min(n - 1, (cx + 1) * CHUNK); x += 2) {
+        for (let y = cy * PLOT; y <= Math.min(n - 1, (cy + 1) * PLOT); y += 2) {
+          for (let x = cx * PLOT; x <= Math.min(n - 1, (cx + 1) * PLOT); x += 2) {
             const h = Math.max(0, elevation(this.island.height[y * n + x]));
             low = Math.min(low, h);
             high = Math.max(high, h);
           }
         }
-        const half = (CHUNK / n) * WORLD * 0.5;
+        const half = (PLOT / n) * WORLD * 0.5;
         this.plots.push({
           center: new Vector3(toWorldX(mx, n), (low + high) / 2, toWorldZ(my, n)),
           reach: Math.hypot(half, half, (high - low) / 2) + TALLEST, visible: true,
@@ -222,9 +235,9 @@ export class Vegetation {
     const n = island.size;
     const rng = createRng(island.seed ^ Math.imul(cy * 64 + cx + 1, 0x9e3779b1));
     const batches = [new BatchBuilder(), new BatchBuilder(), new BatchBuilder(), new BatchBuilder()];
-    for (let k = 0; k < CHUNK * CHUNK * 3; k++) {
-      const x = (cx + rng()) * CHUNK;
-      const y = (cy + rng()) * CHUNK;
+    for (let k = 0; k < PLOT * PLOT * 3; k++) {
+      const x = (cx + rng()) * PLOT;
+      const y = (cy + rng()) * PLOT;
       const [roll, size, tint, turn] = [rng(), rng(), rng(), rng()];
       if (x >= n - 2 || y >= n - 2) continue;
       const i = (y | 0) * n + (x | 0);
@@ -261,7 +274,7 @@ export class Vegetation {
       const last = width.length - 1;
       for (let k = 2; k < last - 1; k++) {
         const [px, py, w] = [points[k * 3], points[k * 3 + 1], width[k]];
-        if (Math.floor(px / CHUNK) !== cx || Math.floor(py / CHUNK) !== cy) continue;
+        if (Math.floor(px / PLOT) !== cx || Math.floor(py / PLOT) !== cy) continue;
         const [dx, dy] = [points[k * 3 + 3] - points[k * 3 - 3], points[k * 3 + 4] - points[k * 3 - 2]];
         const l = Math.hypot(dx, dy) || 1;
         const slope = (elevation(island.height[cells[k - 2]]) - elevation(island.height[cells[k + 2]])) / (4 * cell);
@@ -431,7 +444,7 @@ const sprout = (mesh: Mesh): Mesh => {
   return mesh;
 };
 
-function build(name: string, pieces: Piece[]): Mesh {
+function build(name: string, pieces: Piece[], range = FULL_RANGE): Mesh {
   for (const { mesh, color, part, shade } of pieces) {
     // Las copas traen sus propias normales; lo demás va facetado.
     if (part === Part.Solid || part === Part.Blade) mesh.convertToFlatShadedMesh();
@@ -449,7 +462,7 @@ function build(name: string, pieces: Piece[]): Mesh {
   const merged = Mesh.MergeMeshes(pieces.map((p) => p.mesh), true)!;
   merged.name = name;
   const morphs = pieces.some((p) => p.far);
-  setFar(merged, morphs ? FULL_RANGE - MORPH_MARGIN : 0, (at, i) => {
+  setFar(merged, morphs ? range - MORPH_MARGIN : 0, (at, i) => {
     const k = starts.filter((start) => start <= i).length - 1;
     return pieces[k].far?.(at, i - starts[k]) ?? { at };
   });
@@ -566,7 +579,7 @@ function broadleaf(scene: Scene, far: Silhouette): Mesh {
 function limb(scene: Scene, from: Rgb, to: Rgb, thick: number, thin: number, color: Rgb, into?: Rgb): Piece {
   const [a, b] = [new Vector3(...from), new Vector3(...to)];
   const along = b.subtract(a);
-  const mesh = CreateCylinder('limb', { height: along.length(), diameterBottom: thick, diameterTop: thin, tessellation: 4, cap: Mesh.NO_CAP }, scene);
+  const mesh = CreateCylinder('limb', { height: along.length(), diameterBottom: thick, diameterTop: thin, tessellation: thick < 0.06 ? 3 : 4, cap: Mesh.NO_CAP }, scene);
   mesh.position = a.add(b).scale(0.5);
   mesh.rotationQuaternion = Quaternion.FromUnitVectorsToRef(Vector3.Up(), along.normalize(), new Quaternion());
   return { mesh, color, part: Part.Solid, far: into && (() => ({ at: into })) };
@@ -595,12 +608,24 @@ function mangrove(scene: Scene, far: Silhouette): Mesh {
   ]);
 }
 
+/** Octaedro: a este tamaño no se distingue de una bola, y son 8 triángulos en vez de 20. */
+function bead(scene: Scene, r: number): Mesh {
+  const data = new VertexData();
+  data.positions = [r, 0, 0, -r, 0, 0, 0, r, 0, 0, -r, 0, 0, 0, r, 0, 0, -r];
+  data.indices = [2, 0, 4, 2, 4, 1, 2, 1, 5, 2, 5, 0, 3, 4, 0, 3, 1, 4, 3, 5, 1, 3, 0, 5];
+  data.normals = data.positions.map((v) => v / r);
+  data.uvs = new Array(12).fill(0);
+  const mesh = new Mesh('bead', scene);
+  data.applyToMesh(mesh);
+  return mesh;
+}
+
 /** Puntos de color repartidos por la copa: fruta. */
 function fruit(scene: Scene, count: number, at: Rgb, radius: Rgb, size: number, color: Rgb): Piece[] {
   return Array.from({ length: count }, (_, k) => {
     const y = 0.55 - (k + 0.5) * (1.25 / count);
     const r = Math.sqrt(1 - y * y);
-    const mesh = CreateIcoSphere('fruit', { radius: size, subdivisions: 1 }, scene);
+    const mesh = bead(scene, size);
     mesh.position.set(at[0] + Math.cos(k * 2.39996) * r * radius[0], at[1] + y * radius[1], at[2] + Math.sin(k * 2.39996) * r * radius[2]);
     return { mesh, color, part: Part.Solid, far: () => ({ at }) };
   });
@@ -801,16 +826,31 @@ const lean = (y: number) => 0.24 * (y / PALM_HEIGHT) ** 2;
 
 /** Corona de hojas en arco. `ribs`: distancia, altura y media anchura de cada tramo; `droop`: cuánto cuelgan las viejas. */
 function rosette(scene: Scene, fronds: number, at: Rgb, ribs: [number, number, number][], droop: number, color: Rgb, part = Part.Frond): Piece {
-  const spread = (angle: (k: number) => number, level: (k: number) => number) => {
+  // La mínima tiene las hojas de la simple, planas y sin el segundo tramo.
+  const remote = fronds === 0;
+  const leaves = remote ? FEW_FRONDS : fronds;
+  const rows = remote ? [0, 2, 3] : ribs.map((_, k) => k);
+  const sides = remote ? [-1, 1] : [-1, 0, 1];
+  /** `flat`: con el nervio y el segundo tramo donde los deja la mínima. */
+  const spread = (angle: (k: number) => number, level: (k: number) => number, flat = false) => {
     const positions: number[] = [];
     const normals: number[] = [];
-    for (let k = 0; k < fronds; k++) {
+    const rib = (k: number, row: number) => {
+      const [r, h, w] = ribs[row];
+      return [r, at[1] + h - level(k) * r * r - w * 0.45, w];
+    };
+    for (let k = 0; k < leaves; k++) {
       const [c, s] = [Math.cos(angle(k)), Math.sin(angle(k))];
-      for (const [r, h, w] of ribs) {
-        // Las hojas viejas cuelgan más.
-        const y = at[1] + h - level(k) * r * r;
-        for (const side of [-1, 0, 1]) {
-          positions.push(at[0] + c * r - s * w * side, y - Math.abs(side) * w * 0.45, at[2] + s * r + c * w * side);
+      for (const row of rows) {
+        let [r, y, w] = rib(k, row);
+        if (flat && row === 1) {
+          const [a, b] = [rib(k, 0), rib(k, 2)];
+          const t = (r - a[0]) / (b[0] - a[0]);
+          [r, y, w] = a.map((v, i) => v + (b[i] - v) * t);
+        }
+        for (const side of sides) {
+          // Las hojas viejas cuelgan más, y los bordes más que el nervio.
+          positions.push(at[0] + c * r - s * w * side, y + (side === 0 && !flat ? w * 0.45 : 0), at[2] + s * r + c * w * side);
           const n = new Vector3(c * (0.25 + 0.4 * r) - s * side * 0.35, 0.9, s * (0.25 + 0.4 * r) + c * side * 0.35).normalize();
           normals.push(n.x, n.y, n.z);
         }
@@ -821,34 +861,38 @@ function rosette(scene: Scene, fronds: number, at: Rgb, ribs: [number, number, n
   const indices: number[] = [];
   const uvs: number[] = [];
   const shade: number[] = [];
-  for (let k = 0; k < fronds; k++) {
-    for (let row = 0; row < ribs.length; row++) {
-      for (let j = 0; j < 3; j++) {
-        uvs.push(j / 2, row / (ribs.length - 1));
+  for (let k = 0; k < leaves; k++) {
+    rows.forEach((row, i) => {
+      sides.forEach((side, j) => {
+        uvs.push((side + 1) / 2, row / (ribs.length - 1));
         shade.push((0.7 + 0.13 * row) * (0.88 + 0.08 * (k % 4)));
-        const v = (k * ribs.length + row) * 3 + j;
-        if (row < ribs.length - 1 && j < 2) indices.push(v, v + 1, v + 3, v + 1, v + 4, v + 3);
-      }
-    }
+        const v = (k * rows.length + i) * sides.length + j;
+        if (i < rows.length - 1 && j < sides.length - 1) indices.push(v, v + 1, v + sides.length, v + 1, v + sides.length + 1, v + sides.length);
+      });
+    });
   }
-  const near = spread((k) => (k / fronds) * Math.PI * 2, (k) => (fronds === FEW_FRONDS ? droop : (k % 3) * droop));
-  // De lejos, las hojas de más se pliegan sobre las de la planta simple.
-  const folded = spread((k) => (Math.floor((k * FEW_FRONDS) / fronds) / FEW_FRONDS) * Math.PI * 2, () => droop);
+  const simple = fronds === FEW_FRONDS || remote;
+  const near = spread((k) => (k / leaves) * Math.PI * 2, (k) => (simple ? droop : (k % 3) * droop));
+  // De lejos, las hojas de más se pliegan sobre las de la planta simple; las de la simple, en las de la mínima.
+  const folded = simple ? spread((k) => (k / leaves) * Math.PI * 2, () => droop, true) : spread((k) => (Math.floor((k * FEW_FRONDS) / fronds) / FEW_FRONDS) * Math.PI * 2, () => droop);
   const data = new VertexData();
   Object.assign(data, { positions: near.positions, normals: near.normals, uvs, indices });
   const mesh = new Mesh('fronds', scene);
   data.applyToMesh(mesh);
   return {
     mesh, color, part, shade: Float32Array.from(shade),
-    far: fronds === FEW_FRONDS ? undefined : (_, i) => ({ at: vertexAt(folded.positions, i), normal: vertexAt(folded.normals, i) }),
+    far: remote ? undefined : (_, i) => ({ at: vertexAt(folded.positions, i), normal: vertexAt(folded.normals, i) }),
   };
 }
+
+/** Distancia a la que una planta de hojas en corona termina de tomar la forma del modelo siguiente. */
+const rangeOf = (fronds: number) => (fronds > FEW_FRONDS ? FULL_RANGE : REMOTE_RANGE);
 
 function fern(scene: Scene, fronds: number): Mesh {
   return build('fern', [
     limb(scene, [0, 0, 0], [0, 0.95, 0], 0.13, 0.08, [0.24, 0.17, 0.12]),
     rosette(scene, fronds, [0, 0.94, 0], [[0.02, 0, 0.07], [0.32, 0.17, 0.2], [0.68, 0.12, 0.2], [0.94, -0.12, 0.08]], 0.22, [0.36, 0.6, 0.2]),
-  ]);
+  ], rangeOf(fronds));
 }
 
 function pandanus(scene: Scene, fronds: number): Mesh {
@@ -857,15 +901,14 @@ function pandanus(scene: Scene, fronds: number): Mesh {
   const fork: Rgb = [0, 0.6, 0];
   return build('pandanus', [
     limb(scene, [0, 0.12, 0], fork, 0.11, 0.09, wood),
-    ...stilts(scene, 5, 0.26, 0.36, 0.05, wood),
-    ...heads.map((at) => limb(scene, fork, at, 0.08, 0.06, wood)),
+    ...(fronds === 0 ? [] : [...stilts(scene, 5, 0.26, 0.36, 0.05, wood, fronds === FEW_FRONDS ? [0, 0.3, 0] : undefined), ...heads.map((at) => limb(scene, fork, at, 0.08, 0.06, wood))]),
     // Hojas largas como cintas, sin foliolos.
     ...heads.map((at) => rosette(scene, fronds, at, [[0.02, 0, 0.045], [0.2, 0.2, 0.05], [0.42, 0.14, 0.04], [0.58, -0.14, 0.008]], 0.5, [0.38, 0.52, 0.27], Part.Crown)),
-  ]);
+  ], rangeOf(fronds));
 }
 
 function palm(scene: Scene, fronds: number): Mesh {
-  const stem = CreateCylinder('trunk', { height: PALM_HEIGHT, diameterBottom: 0.13, diameterTop: 0.07, tessellation: 4, subdivisions: 3, cap: Mesh.NO_CAP }, scene);
+  const stem = CreateCylinder('trunk', { height: PALM_HEIGHT, diameterBottom: 0.13, diameterTop: 0.07, tessellation: fronds === 0 ? 3 : 4, subdivisions: fronds === 0 ? 1 : 3, cap: Mesh.NO_CAP }, scene);
   const p = stem.getVerticesData(VertexBuffer.PositionKind)!;
   for (let i = 0; i < p.length; i += 3) {
     p[i + 1] += PALM_HEIGHT / 2;
@@ -875,5 +918,5 @@ function palm(scene: Scene, fronds: number): Mesh {
   return build('palm', [
     { mesh: stem, color: [0.5, 0.42, 0.32], part: Part.Solid },
     rosette(scene, fronds, [lean(PALM_HEIGHT), PALM_HEIGHT, 0], [[0.02, 0, 0.1], [0.38, 0.2, 0.16], [0.8, 0.08, 0.16], [1.14, -0.32, 0.1]], 0.2, [0.36, 0.53, 0.2]),
-  ]);
+  ], rangeOf(fronds));
 }

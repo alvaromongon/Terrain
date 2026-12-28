@@ -50,7 +50,7 @@ const fish = (back: Rgb, side: Rgb, tail: Rgb): Corner[] => [
 ];
 
 const BIRDS: Kind = {
-  name: 'birds', fewest: 3, members: 8, groups: 18, spacing: 15, roam: [2.6, 5], speed: 1.4, spread: 1.8, size: 0.95, leave: 5, wing: { rate: 11, lift: 0.2, glide: 0.82 },
+  name: 'birds', fewest: 2, members: 5, groups: 9, spacing: 22, roam: [2.6, 5], speed: 1.4, spread: 1.8, size: 0.95, leave: 5, wing: { rate: 11, lift: 0.2, glide: 0.82 },
   // Paloma imperial, gris con alas oscuras, y paloma de fruta, verdosa.
   bodies: [bird([0.93, 0.92, 0.9], [0.62, 0.66, 0.68], [0.2, 0.25, 0.28]), bird([0.93, 0.95, 0.84], [0.72, 0.8, 0.66], [0.3, 0.4, 0.3])],
   triangles: [0, 1, 5, 0, 5, 2, 5, 1, 3, 5, 3, 4, 5, 4, 2, 6, 8, 7, 8, 9, 7, 8, 10, 9, 11, 12, 13, 13, 12, 14, 13, 14, 15],
@@ -77,7 +77,7 @@ const seabird = (body: Rgb, cap: Rgb, bill: Rgb, wing: Rgb, edge: Rgb, tip: Rgb,
 const TERN = seabird([1, 1, 1], [0.1, 0.1, 0.13], [0.95, 0.45, 0.15], [0.86, 0.9, 0.94], [0.95, 0.97, 1], [0.55, 0.6, 0.66], [0.36, 0.2]);
 const BOOBY = seabird([1, 0.98, 0.94], [1, 0.95, 0.8], [0.55, 0.7, 0.8], [0.98, 0.98, 0.97], [0.12, 0.11, 0.12], [0.08, 0.08, 0.09], [0.24, 0.33]);
 const SEABIRDS: Kind = {
-  ...BIRDS, name: 'seabirds', least: 0.25, fewest: 4, members: 9, groups: 9, spacing: 16, roam: [3, 6], speed: 1.9, spread: 2.4, size: 0.85,
+  ...BIRDS, name: 'seabirds', least: 0.25, fewest: 2, members: 5, groups: 5, spacing: 24, roam: [3, 6], speed: 1.9, spread: 2.4, size: 0.85,
   // Planean mucho y baten poco.
   wing: { rate: 7, lift: 0.17, glide: 0.92 }, bodies: [TERN.body, BOOBY.body], triangles: TERN.triangles,
 };
@@ -100,7 +100,7 @@ const FLYING_FOX = (() => {
   );
 })();
 const BATS: Kind = {
-  ...BIRDS, name: 'bats', fewest: 2, members: 5, groups: 6, spacing: 25, roam: [4, 7], speed: 1, spread: 2.2, size: 1.1,
+  ...BIRDS, name: 'bats', fewest: 2, members: 4, groups: 4, spacing: 32, roam: [4, 7], speed: 1, spread: 2.2, size: 1.1,
   // Aletean sin parar, despacio y con amplitud.
   wing: { rate: 5.5, lift: 0.3, glide: 0 }, bodies: [FLYING_FOX.body], triangles: FLYING_FOX.triangles,
 };
@@ -145,7 +145,7 @@ const HARRIER = (() => {
   );
 })();
 const RAPTORS: Kind = {
-  ...BIRDS, name: 'raptors', least: 0.3, fewest: 1, members: 2, groups: 6, spacing: 30, roam: [4, 8], speed: 0.9, spread: 2.2, size: 1.15, leave: 7,
+  ...BIRDS, name: 'raptors', least: 0.3, fewest: 1, members: 2, groups: 4, spacing: 36, roam: [4, 8], speed: 0.9, spread: 2.2, size: 1.15, leave: 7,
   // Planean en círculos y casi no baten.
   wing: { rate: 6, lift: 0.14, glide: 0.97 }, bodies: [HARRIER.body], triangles: HARRIER.triangles,
 };

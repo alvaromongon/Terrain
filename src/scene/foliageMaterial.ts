@@ -68,7 +68,7 @@ class FoliagePlugin extends MaterialPluginBase {
   override bindForSubMesh(uniforms: UniformBuffer, scene: Scene): void {
     uniforms.updateVector3('plantEye', scene.activeCamera!.globalPosition);
     // La capa de suelo encoge las plantas: lo que se quiere ver está debajo.
-    uniforms.updateFloat('plantGrowth', 1 - 0.72 * this.season.soil);
+    uniforms.updateFloat('plantGrowth', 1 - 0.72 * Math.max(this.season.soil, this.season.slope));
     const { aim } = this.season;
     uniforms.updateFloat4('plantAim', aim.x, aim.z, aim.radius, aim.kind);
     uniforms.updateFloat('windTime', (performance.now() / 1000) % 3600);

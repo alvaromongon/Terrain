@@ -28,7 +28,7 @@ import { createSky, createWater } from './water';
 /** Segundos que tarda cada cambio. */
 /** Lo que cambia poco a poco; la zona señalada, en cambio, salta. */
 type Gradual = Omit<SeasonState, 'aim'>;
-const TRANSITION: Gradual = { dry: 1.6, flood: 1.6, risk: 0.25, tide: 3, landing: 0.25, soil: 0.4 };
+const TRANSITION: Gradual = { dry: 1.6, flood: 1.6, risk: 0.25, tide: 3, landing: 0.25, soil: 0.4, slope: 0.4 };
 
 export class IslandView {
   readonly engine: Engine;
@@ -47,8 +47,8 @@ export class IslandView {
   private lines: Mesh | null = null;
   private clouds: Mesh | null = null;
   /** Lo que se ve ahora y a dónde se dirige: las estaciones cambian poco a poco. */
-  private readonly season: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0, soil: 0, aim: { x: 0, z: 0, radius: 0, kind: 0 } };
-  private readonly goal: Gradual = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0, soil: 0 };
+  private readonly season: SeasonState = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0, soil: 0, slope: 0, aim: { x: 0, z: 0, radius: 0, kind: 0 } };
+  private readonly goal: Gradual = { dry: 0, flood: 0, risk: 0, tide: 1, landing: 0, soil: 0, slope: 0 };
   private readonly lights: { sun: DirectionalLight; sky: HemisphericLight };
   private readonly labels: Labels;
   private readonly quality: AdaptiveResolution;
@@ -149,7 +149,7 @@ export class IslandView {
     Object.assign(this.goal, { dry, flood, tide });
   }
 
-  setLayer(layer: 'risk' | 'landing' | 'soil', on: boolean): void {
+  setLayer(layer: 'risk' | 'landing' | 'soil' | 'slope', on: boolean): void {
     this.goal[layer] = on ? 1 : 0;
   }
 

@@ -11,7 +11,7 @@ const middle = n / CHUNK / 2;
 
 describe('bloques de terreno', () => {
   it('elige más detalle al acercarse y no oscila en el límite', () => {
-    expect([1000, 90, 30, 5].map((d) => levelFor(d, 0))).toEqual([0, 1, 2, 3]);
+    expect([1000, 90, 20, 5].map((d) => levelFor(d, 0))).toEqual([0, 1, 2, 3]);
     const edge = LEVELS[2].range;
     expect(levelFor(edge * 1.05, 2)).toBe(2);
     expect(levelFor(edge * 1.05, 1)).toBe(1);

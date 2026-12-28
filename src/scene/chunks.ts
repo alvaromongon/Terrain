@@ -18,7 +18,7 @@ export interface Level {
 export const LEVELS: readonly Level[] = [
   { density: 0.5, range: Infinity },
   { density: 1, range: 95 },
-  { density: 2, range: 32 },
+  { density: 2, range: 24 },
   { density: 4, range: 7 },
 ];
 const BASE_LEVELS = 2;
@@ -41,9 +41,9 @@ export function levelFor(distance: number, current: number): number {
 /** Por debajo de esta altura el agua es opaca (ver el alfa en water.ts): no se dibuja el fondo. */
 const SEABED_LIMIT = -0.04;
 
-export function chunkVisible({ height, size: n }: Pick<Island, 'height' | 'size'>, cx: number, cy: number): boolean {
-  for (let y = cy * CHUNK; y <= Math.min(n - 1, (cy + 1) * CHUNK); y++) {
-    for (let x = cx * CHUNK; x <= Math.min(n - 1, (cx + 1) * CHUNK); x++) {
+export function chunkVisible({ height, size: n }: Pick<Island, 'height' | 'size'>, cx: number, cy: number, side = CHUNK): boolean {
+  for (let y = cy * side; y <= Math.min(n - 1, (cy + 1) * side); y++) {
+    for (let x = cx * side; x <= Math.min(n - 1, (cx + 1) * side); x++) {
       if (height[y * n + x] >= SEABED_LIMIT) return true;
     }
   }
