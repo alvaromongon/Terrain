@@ -21,7 +21,7 @@ npm run dev
 
 **Controles:** arrastrar o WASD para moverse, rueda o pellizco para acercarse a lo que señala el cursor, botón derecho (o mayúsculas y arrastrar) para girar e inclinar alrededor de ese punto, doble clic para ir a un sitio, brújula para volver al norte y clic para consultar el terreno. Q/E también giran. Con los dedos: uno desplaza; dos acercan, giran o, deslizando ambos en vertical, inclinan la vista.
 
-**Prueba de carga:** con `?carga` en la dirección se mide cuánto aguanta el equipo con hasta 20.000 personas y 4.000 casas de mentira, en un poblado, con la isla entera y en la selva de cerca (`src/scene/loadTest.ts`). No envía nada: el resultado se copia a mano.
+**Prueba de carga:** con `?carga` en la dirección se mide cuánto aguanta el equipo con hasta 20.000 personas y 4.000 casas de mentira, en un poblado, con la isla entera y en la selva de cerca, y lo que cuesta cada capa: suelo, plantas, mar, nubes y cielo (`src/scene/loadTest.ts`). No envía nada: el resultado se copia a mano.
 
 ## Cómo se genera una isla
 

@@ -4,7 +4,7 @@ import { Scene } from '@babylonjs/core/scene';
 import { describe, expect, it } from 'vitest';
 import { CRAB } from '../src/scene/critters';
 import { FAR } from '../src/scene/foliageMaterial';
-import { broadleaf, crown, mangrove } from '../src/scene/vegetation';
+import { broadleaf, crown, FEW_FRONDS, fern, mangrove, palm, pandanus } from '../src/scene/vegetation';
 
 describe('detalle de cerca', () => {
   const scene = new Scene(new NullEngine());
@@ -30,6 +30,25 @@ describe('detalle de cerca', () => {
       expect(Math.abs(x) + Math.abs(z)).toBeLessThanOrEqual(0.08 * (1 - (0.4 * y) / 0.7) + 1e-5);
     }
     expect(bark).toBeGreaterThan(100);
+  });
+
+  it.each([['palmera', palm, 9], ['helecho', fern, 13], ['pandano', pandanus, 9]])('%s: al alejarse acaba con la forma del modelo que la releva', (_, make, fronds) => {
+    const [full, simple] = [make(scene, fronds), make(scene, FEW_FRONDS)];
+    const [far, near] = [full.getVerticesData(FAR)!, simple.getVerticesData(VertexBuffer.PositionKind)!];
+    const apart = (i: number) => {
+      const [x, y, z] = far.slice(i * 4, i * 4 + 3);
+      // Lo que se recoge en el eje queda dentro del tronco.
+      if (x === 0 && z === 0) return 0;
+      let best = Infinity;
+      for (let k = 0; k < near.length; k += 3) best = Math.min(best, Math.hypot(near[k] - x, near[k + 1] - y, near[k + 2] - z));
+      return best;
+    };
+    // El nervio puede caer entre los dos bordes de la hoja simple, que mide como mucho 0,1 de ancho.
+    for (let i = 0; i < far.length / 4; i++) expect(apart(i)).toBeLessThan(0.051);
+  });
+
+  it('el pandano a media distancia no pasa de 130 triángulos', () => {
+    expect(pandanus(scene, FEW_FRONDS).getTotalIndices() / 3).toBeLessThanOrEqual(130);
   });
 
   it('el cangrejo tiene entre 100 y 150 triángulos', () => {

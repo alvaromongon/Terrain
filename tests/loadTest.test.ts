@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateIsland, TREE_STRIDE } from '../src/gen/island';
 import { hashSeed } from '../src/gen/random';
-import { Crowd, dryLand, JUNGLE, pace } from '../src/scene/loadTest';
+import { Crowd, dryLand, JUNGLE, layerOf, pace, report } from '../src/scene/loadTest';
 
 describe('prueba de carga', () => {
   it('la gente de mentira anda y no se mete en el agua', () => {
@@ -24,6 +24,12 @@ describe('prueba de carga', () => {
     let near = 0;
     for (let t = 0; t < trees.length; t += TREE_STRIDE) if (Math.hypot(trees[t] - JUNGLE.x, trees[t + 1] - JUNGLE.y) < 15) near++;
     expect(near).toBeGreaterThan(100);
+  });
+
+  it('reparte las mallas por capas y las cuenta en el texto', () => {
+    expect([layerOf('terrain-5-2-0', 'ground'), layerOf('fig-far', 'trees'), layerOf('water', 'water'), layerOf('crabs', 'crabs')]).toEqual(['suelo', 'plantas', 'mar', 'lo demás']);
+    const saved = { suelo: 3.24, plantas: 2, mar: 1, nubes: 0.5, cielo: 0, 'lo demás': 0 };
+    expect(report([], [{ view: 'Isla entera', cost: 7.4, saved }], 'Equipo')).toBe('Equipo\nIsla entera · 7,4 ms; se ahorra al apagar: suelo 3,2, plantas 2, mar 1, nubes 0,5, cielo 0, lo demás 0');
   });
 
   it('los FPS bajos salen del peor 5 % de los fotogramas', () => {
