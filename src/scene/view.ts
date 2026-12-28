@@ -33,7 +33,7 @@ const TRANSITION: Gradual = { dry: 1.6, flood: 1.6, risk: 0.25, tide: 3, landing
 export class IslandView {
   readonly engine: Engine;
   readonly camera: MapCamera;
-  private readonly scene: Scene;
+  readonly scene: Scene;
   // La malla crece hacia el sur y la escena hacia el norte: se invierte el eje.
   private readonly sun = new Vector3(SUN[0], SUN[2], -SUN[1]).normalize();
   private island: Island | null = null;
@@ -52,6 +52,8 @@ export class IslandView {
   private readonly lights: { sun: DirectionalLight; sky: HemisphericLight };
   private readonly labels: Labels;
   private readonly quality: AdaptiveResolution;
+  /** Durante una medida no se toca la resolución. */
+  private fixed = false;
 
   /** Se llama antes de cada fotograma con los segundos que han pasado. */
   onFrame: (dt: number) => void = () => {};
@@ -92,7 +94,7 @@ export class IslandView {
     });
     this.engine.runRenderLoop(() => {
       // Antes de dibujar: cambiar la resolución borra el lienzo.
-      if (this.island && this.quality.sample(this.engine.getDeltaTime())) {
+      if (this.island && !this.fixed && this.quality.sample(this.engine.getDeltaTime())) {
         this.engine.setHardwareScalingLevel(1 / this.quality.ratio);
       }
       this.scene.render();
@@ -175,7 +177,29 @@ export class IslandView {
       const mesh = active.data[i] as Mesh;
       triangles += (mesh.getTotalIndices() / 3) * Math.max(1, mesh.thinInstanceCount ?? 1);
     }
-    return { fps: this.engine.getFps(), triangles, drawCalls: active.length, ratio: this.quality.ratio };
+    return { fps: this.engine.getFps(), triangles, drawCalls: active.length, ratio: this.fixed ? this.quality.max : this.quality.ratio };
+  }
+
+  /** Deja la resolución al máximo mientras se mide. */
+  fixResolution(on: boolean): void {
+    this.fixed = on;
+    if (on) this.engine.setHardwareScalingLevel(1 / this.quality.max);
+    else this.engine.setHardwareScalingLevel(1 / this.quality.ratio);
+  }
+
+  /** Milisegundos que cuesta un fotograma: dibuja `times` seguidos y espera a que la gráfica termine. */
+  frameCost(times: number): number {
+    const gl = this.engine._gl;
+    const pixel = new Uint8Array(4);
+    const start = performance.now();
+    for (let k = 0; k < times; k++) {
+      this.engine.beginFrame();
+      this.scene.render();
+      this.engine.endFrame();
+      // Leer un píxel obliga a acabar el dibujo.
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    }
+    return (performance.now() - start) / times;
   }
 
   /** Celda de la malla bajo un punto de la pantalla, o null si es cielo o mar lejano. */

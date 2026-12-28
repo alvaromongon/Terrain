@@ -21,6 +21,8 @@ npm run dev
 
 **Controles:** arrastrar o WASD para moverse, rueda o pellizco para acercarse a lo que señala el cursor, botón derecho (o mayúsculas y arrastrar) para girar e inclinar alrededor de ese punto, doble clic para ir a un sitio, brújula para volver al norte y clic para consultar el terreno. Q/E también giran. Con los dedos: uno desplaza; dos acercan, giran o, deslizando ambos en vertical, inclinan la vista.
 
+**Prueba de carga:** con `?carga` en la dirección se mide cuánto aguanta el equipo con hasta 20.000 personas y 4.000 casas de mentira (`src/scene/loadTest.ts`). No envía nada: el resultado se copia a mano.
+
 ## Cómo se genera una isla
 
 1. **Forma y levantamiento** (`src/gen/island.ts`): ruido de gradiente deformado, a media resolución, más el escudo de los volcanes, si los hay (`src/gen/volcanoes.ts`). La semilla decide la clase de isla: 35 % con un volcán activo, que conserva el cono, el cráter y la lava; 40 % con calderas apagadas; 25 % sin volcán reconocible. Cuanto más vieja, más baja.

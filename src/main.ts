@@ -23,6 +23,9 @@ const status = $('status');
 const info = $('info');
 const infoText = $('info-text');
 
+/** `?carga`: prueba de carga con casas y personas de mentira, siempre en la misma isla. */
+const loadTesting = new URLSearchParams(location.search).has('carga');
+
 let view: IslandView | null = null;
 let worker: Worker | null = null;
 let island: Island | null = null;
@@ -66,6 +69,7 @@ function load(text: string, replace = false): void {
     describe(island);
     document.body.dataset.generationMs = String(Math.round(data.milliseconds));
     status.classList.add('done');
+    if (loadTesting) void import('./scene/loadTest').then(({ showLoadTest }) => showLoadTest(view!, data.island));
   };
   ask({ type: 'island', seed: hashSeed(text), size: SIZE });
 }
@@ -558,7 +562,7 @@ try {
   showLayers();
   // Para colocar la cámara desde la consola o desde pruebas automáticas.
   if (measuring) Object.assign(window, { terrain: view });
-  load(seedFromUrl() || randomSeed(), true);
+  load(loadTesting ? 'tres' : seedFromUrl() || randomSeed(), true);
 } catch (error) {
   console.error(error);
   fail('Este navegador no puede mostrar gráficos 3D (WebGL).');
