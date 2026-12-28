@@ -172,10 +172,26 @@ export interface Sample {
   triangles: number;
 }
 
+const LAYERS = ['suelo', 'plantas', 'mar', 'nubes', 'cielo', 'lo demás'] as const;
+export type Layer = (typeof LAYERS)[number];
+
+/** Lo que cuesta una vista sin gente y lo que se ahorra al apagar cada capa, en ms. */
+export interface LayerCost {
+  view: string;
+  cost: number;
+  saved: Record<Layer, number>;
+}
+
+export function layerOf(mesh: string, material = ''): Layer {
+  if (mesh.startsWith('terrain')) return 'suelo';
+  if (material === 'trees') return 'plantas';
+  return ({ water: 'mar', clouds: 'nubes', sky: 'cielo' } as Record<string, Layer>)[mesh] ?? 'lo demás';
+}
+
 const VIEWS = [
-  { name: 'Poblado', radius: 20, beta: 1.05, centre: CENTRE },
-  { name: 'Isla entera', radius: 190, beta: 0.86, centre: CENTRE },
-  { name: 'Selva de cerca', radius: 6, beta: 1.25, centre: JUNGLE },
+  { name: 'Poblado', radius: 20, beta: 1.05, centre: CENTRE, layers: false },
+  { name: 'Isla entera', radius: 190, beta: 0.86, centre: CENTRE, layers: true },
+  { name: 'Selva de cerca', radius: 6, beta: 1.25, centre: JUNGLE, layers: true },
 ] as const;
 const CROWDS = [0, 1000, 5000, 20000] as const;
 
@@ -201,10 +217,31 @@ async function settle(view: IslandView): Promise<void> {
   }
 }
 
+/** Apaga las capas de una en una. Se alternan en varias vueltas, para que un cambio de ritmo del equipo no cargue sobre una sola. */
+async function measureLayers(view: IslandView, name: string): Promise<LayerCost> {
+  const costs = new Map<Layer | null, number[]>([null, ...LAYERS].map((layer) => [layer, []]));
+  for (let round = 0, until = performance.now() + 6000; round < 2 || performance.now() < until; round++) {
+    for (const [layer, list] of costs) {
+      await frame();
+      const off = view.scene.meshes.filter((m) => m.isVisible && layer === layerOf(m.name, m.material?.name));
+      for (const mesh of off) mesh.isVisible = false;
+      try {
+        list.push(view.frameCost(3));
+      } finally {
+        for (const mesh of off) mesh.isVisible = true;
+      }
+    }
+  }
+  const cost = median(costs.get(null)!);
+  return { view: name, cost, saved: Object.fromEntries(LAYERS.map((layer) => [layer, cost - median(costs.get(layer)!)])) as Record<Layer, number> };
+}
+
 /** Pasa todas las cargas por todas las vistas. Rechaza si la página deja de verse: los números no valdrían. */
-export async function runLoadTest(view: IslandView, island: Island, progress: (done: number, total: number) => void): Promise<{ samples: Sample[]; machine: string }> {
+export async function runLoadTest(view: IslandView, island: Island, progress: (done: number, total: number) => void): Promise<{ samples: Sample[]; layers: LayerCost[]; machine: string }> {
   const { scene, camera: { camera } } = view;
   const samples: Sample[] = [];
+  const layers: LayerCost[] = [];
+  const total = VIEWS.length * CROWDS.length + VIEWS.filter((v) => v.layers).length;
   let hidden = document.hidden;
   const watch = () => (hidden ||= document.hidden);
   document.addEventListener('visibilitychange', watch);
@@ -216,13 +253,13 @@ export async function runLoadTest(view: IslandView, island: Island, progress: (d
   // Con la resolución ya fijada: es a la que se mide.
   const machine = machineOf(view);
   try {
-    for (const { name, radius, beta, centre } of VIEWS) {
+    for (const { name, radius, beta, centre, layers: split } of VIEWS) {
       const n = island.size;
       camera.target.set(radius > 100 ? 0 : toWorldX(centre.x, n), 0, radius > 100 ? 0 : toWorldZ(centre.y, n));
       Object.assign(camera, { radius, beta, alpha: -Math.PI / 2 });
       await settle(view);
       for (const people of CROWDS) {
-        progress(samples.length, VIEWS.length * CROWDS.length);
+        progress(samples.length + layers.length, total);
         village = people ? new Village(island, people, centre, scene) : null;
         for (const until = performance.now() + 700; performance.now() < until; ) await frame();
         const frames: number[] = [];
@@ -246,8 +283,13 @@ export async function runLoadTest(view: IslandView, island: Island, progress: (d
         village?.dispose();
         village = null;
       }
+      if (split) {
+        progress(samples.length + layers.length, total);
+        layers.push(await measureLayers(view, name));
+        if (hidden) throw new Error('hidden');
+      }
     }
-    return { samples, machine };
+    return { samples, layers, machine };
   } finally {
     village?.dispose();
     scene.onBeforeRenderObservable.remove(walk);
@@ -260,10 +302,11 @@ export async function runLoadTest(view: IslandView, island: Island, progress: (d
 const number = (value: number, digits = 0) => value.toLocaleString('es', { maximumFractionDigits: digits });
 
 /** Texto para copiar y pegar. */
-export function report(samples: Sample[], machine: string): string {
+export function report(samples: Sample[], layers: LayerCost[], machine: string): string {
   return [
     machine,
     ...samples.map((s) => `${s.view} · ${number(s.people)} personas, ${number(s.houses)} casas: ${number(s.fps)} FPS (peor ${number(s.low)}) · ${number(s.cost, 1)} ms, ${number(s.moving, 1)} de mover gente · ${number(s.triangles / 1000)} mil triángulos`),
+    ...layers.map(({ view, cost, saved }) => `${view} · ${number(cost, 1)} ms; se ahorra al apagar: ${LAYERS.map((layer) => `${layer} ${number(saved[layer], 1)}`).join(', ')}`),
   ].join('\n');
 }
 
@@ -279,7 +322,7 @@ export function showLoadTest(view: IslandView, island: Island): void {
   document.getElementById('load-test')?.remove();
   const cover = make('section');
   cover.id = 'load-test';
-  const [box, title, text, button] = [make('div'), make('h2', 'Prueba de carga'), make('p', 'Dura algo más de un minuto. Las casas y las personas son de mentira. No cambies de pestaña mientras mide.'), make('button', 'Empezar')];
+  const [box, title, text, button] = [make('div'), make('h2', 'Prueba de carga'), make('p', 'Dura cerca de un minuto y medio. Las casas y las personas son de mentira. No cambies de pestaña mientras mide.'), make('button', 'Empezar')];
   text.setAttribute('role', 'status');
   box.append(title, text, button);
   cover.append(box);
@@ -290,7 +333,7 @@ export function showLoadTest(view: IslandView, island: Island): void {
     button.hidden = true;
     box.querySelectorAll('table, .copy').forEach((e) => e.remove());
     try {
-      const { samples, machine } = await runLoadTest(view, island, (done, total) => (text.textContent = `Midiendo ${done + 1} de ${total}…`));
+      const { samples, layers, machine } = await runLoadTest(view, island, (done, total) => (text.textContent = `Midiendo ${done + 1} de ${total}…`));
       const table = make('table');
       const row = (tag: 'th' | 'td', cells: string[]) => {
         const line = make('tr');
@@ -299,18 +342,22 @@ export function showLoadTest(view: IslandView, island: Island): void {
       };
       table.append(row('th', ['Vista', 'Personas', 'FPS', 'Peor', 'ms', 'Triáng.']));
       for (const s of samples) table.append(row('td', [s.view, number(s.people), number(s.fps), number(s.low), number(s.cost, 1), `${number(s.triangles / 1000)} mil`]));
+      const split = make('table');
+      split.append(row('th', ['ms al apagar', ...layers.map((l) => l.view)]));
+      split.append(row('td', ['nada (total)', ...layers.map((l) => number(l.cost, 1))]));
+      for (const layer of LAYERS) split.append(row('td', [layer, ...layers.map((l) => `${l.saved[layer] > 0.05 ? '−' : ''}${number(Math.max(0, l.saved[layer]), 1)}`)]));
       const copy = make('button', 'Copiar resultado');
       copy.className = 'copy';
       copy.onclick = async () => {
         try {
-          await navigator.clipboard.writeText(report(samples, machine));
+          await navigator.clipboard.writeText(report(samples, layers, machine));
           copy.textContent = 'Copiado';
         } catch {
           copy.textContent = 'No se ha podido copiar: haz una captura';
         }
       };
       text.textContent = `${machine}. «ms» es lo que cuesta cada fotograma: con menos de 16,7 caben 60 FPS.`;
-      box.append(table, copy);
+      box.append(table, split, copy);
       button.textContent = 'Repetir';
     } catch (error) {
       console.error(error);
