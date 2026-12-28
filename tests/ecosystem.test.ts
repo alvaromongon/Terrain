@@ -701,3 +701,67 @@ describe('aguas abajo', () => {
     expect(explain(before, local, middle).join()).toMatch(/se corta en la seca: arriba/);
   });
 });
+
+describe('cadena trófica', () => {
+  const kept = (now: Float32Array, then: Float32Array) => sum(now) / sum(then);
+
+  it('sin bosque faltan aves, y las rapaces caen más y vuelven las últimas', () => {
+    const eco = settled();
+    const before = eco.state();
+    eco.disturb('fell', SIZE / 2, SIZE / 2, 60);
+    run(eco, 15);
+    const birds = kept(eco.birds, before.birds);
+    expect(birds).toBeLessThan(0.6);
+    expect(kept(eco.raptors, before.raptors)).toBeLessThan(0.75 * birds);
+    run(eco, 45);
+    expect(kept(eco.birds, before.birds)).toBeGreaterThan(birds + 0.1);
+    expect(kept(eco.raptors, before.raptors)).toBeLessThan(kept(eco.birds, before.birds));
+    // Más de un siglo para volver a ser casi las de antes.
+    run(eco, 90);
+    expect(kept(eco.raptors, before.raptors)).toBeGreaterThan(0.75);
+  });
+
+  it('los tiburones caen después que los peces, y tardan más de una década en volver', () => {
+    const eco = settled();
+    const before = eco.state();
+    eco.coral.fill(0.05);
+    run(eco, 1);
+    expect(kept(eco.sharks, before.sharks)).toBeGreaterThan(kept(eco.fish, before.fish));
+    run(eco, 9);
+    expect(kept(eco.sharks, before.sharks)).toBeLessThan(kept(eco.fish, before.fish));
+    run(eco, 20);
+    expect(kept(eco.sharks, before.sharks)).toBeGreaterThan(0.85);
+  });
+
+  it('las algas tapan el coral muerto solo si faltan peces que se las coman, y lo frenan', () => {
+    const after = (fished: boolean) => {
+      const eco = settled();
+      const reefs = [...eco.fish.keys()].filter((i) => eco.fish[i] > 0);
+      for (const i of reefs) eco.coral[i] = 0.05;
+      for (let y = 0; y < 8; y++) {
+        if (fished) for (const i of reefs) eco.fish[i] = 0;
+        eco.step();
+      }
+      const mean = (field: Float32Array) => sum(reefs.map((i) => field[i]) as unknown as Float32Array) / reefs.length;
+      return { algae: mean(eco.algae), coral: mean(eco.coral) };
+    };
+    const [grazed, bare] = [after(false), after(true)];
+    // En Moorea, con peces, las algas se quedaron por debajo del 10 %.
+    expect(grazed.algae).toBeLessThan(0.1);
+    expect(bare.algae).toBeGreaterThan(0.3);
+    expect(bare.coral).toBeLessThan(0.75 * grazed.coral);
+  });
+
+  it('sin tocar la isla, los depredadores aguantan dos siglos', () => {
+    const eco = settled(2);
+    const before = eco.state();
+    let [raptors, sharks] = [0, 0];
+    for (let y = 0; y < 200; y++) {
+      eco.step();
+      raptors += kept(eco.raptors, before.raptors) / 200;
+      sharks += kept(eco.sharks, before.sharks) / 200;
+    }
+    expect(raptors).toBeGreaterThan(0.85);
+    expect(sharks).toBeGreaterThan(0.85);
+  });
+});

@@ -259,10 +259,10 @@ function showLife({ year, state, report, change, undos }: LifeMessage): void {
   life = state;
   view!.setLife(state, year, change);
   const share = (v: number) => (100 * v).toLocaleString('es', { maximumFractionDigits: 1 });
-  const kept = (field: 'forest' | 'soil' | 'humus' | 'birds' | 'fish') => share(total(state[field]) / total(origin![field]));
+  const kept = (field: 'forest' | 'soil' | 'humus' | 'birds' | 'fish' | 'raptors' | 'sharks') => share(total(state[field]) / total(origin![field]));
   if (report && report.burnt > 0.005) event = event ? `${event}, incendios` : 'incendios';
   // De dos en dos: caben sin partirse y sin mover el menú.
-  stats.textContent = `Bosque ${kept('forest')} % · aves ${kept('birds')} %\nSuelo ${kept('soil')} % · mantillo ${kept('humus')} %\nCoral ${share(coral)} % · peces ${kept('fish')} %`;
+  stats.textContent = `Bosque ${kept('forest')} % · aves ${kept('birds')} %\nSuelo ${kept('soil')} % · mantillo ${kept('humus')} %\nCoral ${share(coral)} % · peces ${kept('fish')} %\nRapaces ${kept('raptors')} % · tiburones ${kept('sharks')} %`;
 }
 
 play.addEventListener('click', () => {
