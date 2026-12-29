@@ -13,7 +13,7 @@ Se retoma si algo baja de 60 FPS o al probar un móvil más modesto.
 | Qué | Límite | Por qué |
 |---|---|---|
 | Personas y casas | 5.000 y 1.000, provisional | Dibujar 20.000 y 4.000 ya se puede, pero falta el coste de lo que decida cada persona. En el móvil, solo moverlas cuesta 11 ms de los 16,7 |
-| Detalle de cerca | 120.000 triángulos más: 100.000 en troncos y 20.000 en animales | Ver [detalle-cercano.md](../detalle-cercano.md) |
+| Detalle de cerca | 120.000 triángulos más: 100.000 en troncos y 20.000 en animales. Gastados, 77.000 y 12.000 | Ver [detalle-cercano.md](../detalle-cercano.md) |
 
 Los dos equipos son de gama alta (M3 Pro y Adreno 740). Otros aguantarán menos.
 
