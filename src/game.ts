@@ -1,7 +1,7 @@
 import { braked, Clock, dateAt, DEFAULT_PACE, PACES, seasonAt, tideAt, weatherAt } from './clock';
 import { type Asked, type Disturbance, type LifeState, VERY_DRY } from './gen/ecosystem';
 import type { Season } from './gen/seasons';
-import type { LifeMessage, WorkerRequest } from './gen/worker';
+import type { LifeMessage, WorkerRequest } from './worker';
 
 /** Radio de una tala o un incendio, en celdas: algo menos de un kilómetro. */
 export const REACH = 11;

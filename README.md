@@ -33,7 +33,7 @@ La **huella** es un resumen guardado en `tests/fingerprints/` de los valores exa
 4. **Clima**: el viento húmedo entra por el oeste y descarga al subir las montañas. El este queda seco.
 5. **Biomas, ríos, vegetación y color del suelo**, con sombras del relieve precalculadas.
 
-La generación corre en un Web Worker y no depende de Babylon.js, que solo se usa en `src/scene`. En `src/gen` no se usan `Math.sin`, `Math.pow` y similares: su resultado puede variar entre navegadores y romper la reproducibilidad.
+La generación corre en un Web Worker (`src/worker.ts`) y no depende de Babylon.js, que solo se usa en `src/scene`. En `src/gen` no se usan `Math.sin`, `Math.pow` y similares: su resultado puede variar entre navegadores y romper la reproducibilidad.
 
 ## Niveles de zoom
 
