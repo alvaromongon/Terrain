@@ -120,6 +120,11 @@ export class Vegetation {
     this.close = Array.from({ length: TREE_KINDS }, () => null);
     this.close[Tree.Broadleaf] = broadleaf(scene, round, true);
     this.close[Tree.Mangrove] = mangrove(scene, low, true);
+    this.close[Tree.Conifer] = conifer(scene, pointed, true);
+    this.close[Tree.Acacia] = acacia(scene, flat, true);
+    this.close[Tree.Fig] = fig(scene, wide, true);
+    this.close[Tree.Rata] = rata(scene, red, true);
+    this.close[Tree.Emergent] = emergent(scene, tall, true);
     this.close[Tree.Palm] = palm(scene, 9, true);
     this.close[Tree.Fern] = fern(scene, 13, true);
     this.close[Tree.Pandanus] = pandanus(scene, 9, true);
@@ -609,7 +614,7 @@ function closeLimb(scene: Scene, from: Rgb, to: Rgb, thick: number, thin: number
 }
 
 /** Ramas que salen del tronco y se pierden en la copa. De lejos se recogen dentro del tronco. */
-function boughs(scene: Scene, count: number, from: number, to: number, reach: number, thick: number): Piece[] {
+function boughs(scene: Scene, count: number, from: number, to: number, reach: number, thick: number, color = BARK): Piece[] {
   return Array.from({ length: count }, (_, k) => {
     const a = k * 2.39996 + 0.5;
     const base = from + 0.05 * (k % 3);
@@ -617,7 +622,7 @@ function boughs(scene: Scene, count: number, from: number, to: number, reach: nu
       const r = reach * (0.8 + 0.2 * (k % 2)) * t;
       return { at: [Math.cos(a) * r, base + (to - base) * t ** 1.4, Math.sin(a) * r], radius: (thick / 2) * (1 - 0.5 * t) };
     };
-    return tube(scene, spine, 5, 2, a, BARK, (t) => 1 - 0.3 * t, () => ({ at: [0, base, 0] }));
+    return tube(scene, spine, 5, 2, a, color, (t) => 1 - 0.3 * t, () => ({ at: [0, base, 0] }));
   });
 }
 
@@ -798,16 +803,17 @@ function fruit(scene: Scene, count: number, at: Rgb, radius: Rgb, size: number, 
   });
 }
 
-function fig(scene: Scene, far: Silhouette): Mesh {
+export function fig(scene: Scene, far: Silhouette, close = false): Mesh {
   const wood: Rgb = [0.47, 0.41, 0.34];
   // Raíces que bajan de las ramas y se hacen troncos.
   const props = Array.from({ length: 7 }, (_, k) => {
     const [c, s] = [Math.cos(k * 2.39996), Math.sin(k * 2.39996)];
     const r = 0.3 + 0.07 * k;
-    return limb(scene, [c * r, 0, s * r], [c * r * 0.9, 1.1, s * r * 0.9], 0.05 + 0.02 * (k % 3), 0.07, wood, [0, 1.1, 0]);
+    const [foot, top, thick]: [Rgb, Rgb, number] = [[c * r, 0, s * r], [c * r * 0.9, 1.1, s * r * 0.9], 0.05 + 0.02 * (k % 3)];
+    return close ? closeLimb(scene, foot, top, thick, 0.07, wood, 5, 2, 0) : limb(scene, foot, top, thick, 0.07, wood, [0, 1.1, 0]);
   });
-  return build('fig', [
-    trunk(scene, 0.9, 0.34),
+  return build(close ? 'fig-close' : 'fig', [
+    close ? closeTrunk(scene, 0.9, 0.34, { rows: 6, flare: 0.9, lobes: 0.6, bend: 0.03 }) : trunk(scene, 0.9, 0.34),
     ...props,
     crown(scene, 0.86, 0.44, [0, 1.12, 0], [0.13, 0.25, 0.1], far),
     sprigs(scene, 54, [0, 1.12, 0], [0.9, 0.42, 0.9], 0.6, [0.24, 0.45, 0.17], far),
@@ -815,21 +821,70 @@ function fig(scene: Scene, far: Silhouette): Mesh {
   ]);
 }
 
-function rata(scene: Scene, far: Silhouette): Mesh {
-  return build('rata', [
-    trunk(scene, 0.7, 0.13),
-    { ...limb(scene, [0, 0.35, 0], [0.3, 0.85, 0.1], 0.08, 0.05, BARK, [0, 0.9, 0]) },
+/** Raíz delgada que baja enroscada al tronco hasta el suelo. De lejos se recoge dentro de él. */
+function twine(scene: Scene, height: number, diameter: number, start: number, turns: number, color: Rgb): Piece {
+  const spine: Spine = (t) => {
+    const a = start + turns * t * Math.PI * 2;
+    const r = (diameter / 2) * (1.15 - 0.4 * t + 1.1 * (1 - t) ** 5);
+    return { at: [Math.cos(a) * r, height * t, Math.sin(a) * r], radius: 0.022 * (1 - 0.4 * t) };
+  };
+  return tube(scene, spine, 3, 5, start, color, (t) => 0.9 + 0.3 * t, (t) => ({ at: [0, height * t, 0] }));
+}
+
+export function rata(scene: Scene, far: Silhouette, close = false): Mesh {
+  const [fork, tip]: Rgb[] = [[0, 0.35, 0], [0.3, 0.85, 0.1]];
+  return build(close ? 'rata-close' : 'rata', [
+    ...(close
+      ? [
+        closeTrunk(scene, 0.7, 0.13, { rows: 5, flare: 0.6, bend: 0.03 }),
+        closeLimb(scene, fork, tip, 0.08, 0.05, BARK, 5, 2, 0.04),
+        ...boughs(scene, 2, 0.4, 0.85, -0.3, 0.06),
+        // Nace sobre otro árbol y echa raíces hasta el suelo.
+        ...[0.4, 3.4].map((a) => twine(scene, 0.62, 0.13, a, 0.6, [0.5, 0.4, 0.3])),
+      ]
+      : [trunk(scene, 0.7, 0.13), limb(scene, fork, tip, 0.08, 0.05, BARK, [0, 0.9, 0])]),
     crown(scene, 0.48, 0.74, [0, 0.95, 0], [0.24, 0.3, 0.18], far),
     sprigs(scene, 28, [0, 0.95, 0], [0.5, 0.4, 0.5], 0.44, [0.36, 0.46, 0.27], far),
     sprigs(scene, 15, [0, 1, 0], [0.57, 0.45, 0.57], 0.21, [0.86, 0.13, 0.09], far),
   ]);
 }
 
-function emergent(scene: Scene, far: Silhouette): Mesh {
-  return build('emergent', [
-    trunk(scene, 1.6, 0.15),
-    limb(scene, [0, 1.2, 0], [0.4, 1.72, 0.1], 0.08, 0.05, BARK, [0, 1.8, 0]),
-    limb(scene, [0, 1.3, 0], [-0.3, 1.75, -0.28], 0.08, 0.05, BARK, [0, 1.8, 0]),
+/** Contrafuertes: tablas que salen del pie del tronco. De lejos se recogen dentro de él. */
+function buttresses(scene: Scene, count: number, height: number, reach: number, color: Rgb): Piece {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const shade: number[] = [];
+  for (let k = 0; k < count; k++) {
+    const a = k * 2.39996 + 0.7;
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    const [tall, long] = [height * (0.75 + 0.25 * (k % 2)), reach * (0.8 + 0.2 * (k % 3) / 2)];
+    // Filo cóncavo, de arriba del tronco al suelo, y dos caras que se abren hacia él.
+    const edge = [[0.05, tall], [0.13, tall * 0.62], [long * 0.62, tall * 0.26], [long, 0]];
+    for (const side of [-1, 1]) {
+      const base = positions.length / 3;
+      edge.forEach(([r, y], i) => {
+        const w = side * 0.028 * (1 - i / 3);
+        positions.push(c * r, y, s * r, c * r * 0.5 - s * w, 0, s * r * 0.5 + c * w);
+        shade.push(1.05, 0.65);
+        if (i > 0) indices.push(base + i * 2 - 2, base + i * 2 - 1, base + i * 2, base + i * 2, base + i * 2 - 1, base + i * 2 + 1);
+      });
+    }
+  }
+  const data = new VertexData();
+  const normals: number[] = [];
+  VertexData.ComputeNormals(positions, indices, normals);
+  Object.assign(data, { positions, normals, indices, uvs: new Array((positions.length / 3) * 2).fill(0) });
+  const mesh = new Mesh('buttresses', scene);
+  data.applyToMesh(mesh);
+  return { mesh, color, part: Part.Bark, shade: Float32Array.from(shade), far: ([, y]) => ({ at: [0, y, 0] }), range: CLOSE_RANGE };
+}
+
+export function emergent(scene: Scene, far: Silhouette, close = false): Mesh {
+  const limbs: [Rgb, Rgb][] = [[[0, 1.2, 0], [0.4, 1.72, 0.1]], [[0, 1.3, 0], [-0.3, 1.75, -0.28]]];
+  return build(close ? 'emergent-close' : 'emergent', [
+    ...(close
+      ? [closeTrunk(scene, 1.6, 0.15, { rows: 5, flare: 0.5, bend: 0.025 }), buttresses(scene, 5, 0.6, 0.38, BARK), ...limbs.map(([a, b]) => closeLimb(scene, a, b, 0.08, 0.05, BARK, 5, 2, 0.05))]
+      : [trunk(scene, 1.6, 0.15), ...limbs.map(([a, b]) => limb(scene, a, b, 0.08, 0.05, BARK, [0, 1.8, 0]))]),
     crown(scene, 0.52, 0.55, [0, 1.85, 0], [0.22, 0.34, 0.12], far),
     sprigs(scene, 22, [0, 1.98, 0], [0.42, 0.28, 0.42], 0.5, [0.44, 0.62, 0.22], far),
     sprigs(scene, 12, [0.42, 1.8, 0.1], [0.3, 0.2, 0.3], 0.42, [0.4, 0.58, 0.2], far),
@@ -837,9 +892,10 @@ function emergent(scene: Scene, far: Silhouette): Mesh {
   ]);
 }
 
-function acacia(scene: Scene, far: Silhouette): Mesh {
-  return build('acacia', [
-    trunk(scene, 0.75, 0.12),
+export function acacia(scene: Scene, far: Silhouette, close = false): Mesh {
+  return build(close ? 'acacia-close' : 'acacia', [
+    // Se abre pronto en ramas largas, como un paraguas.
+    ...(close ? [closeTrunk(scene, 0.75, 0.12, { rows: 5, flare: 0.6, bend: 0.05 }), ...boughs(scene, 5, 0.3, 0.82, 0.42, 0.065)] : [trunk(scene, 0.75, 0.12)]),
     crown(scene, 0.5, 0.32, [-0.08, 0.85, 0], [0.34, 0.37, 0.18], far),
     sprigs(scene, 24, [-0.08, 0.86, 0], [0.54, 0.17, 0.54], 0.46, [0.54, 0.58, 0.28], far),
     sprigs(scene, 12, [0.3, 1.04, 0.12], [0.32, 0.12, 0.32], 0.4, [0.58, 0.62, 0.3], far),
@@ -900,10 +956,18 @@ function branches(scene: Scene, tiers: [number, number, number][], color: Rgb, t
   };
 }
 
-function conifer(scene: Scene, far: Silhouette): Mesh {
-  return build('conifer', [
+export function conifer(scene: Scene, far: Silhouette, close = false): Mesh {
+  // Ramas que sostienen el primer piso y piñas en las puntas de los demás.
+  const spokes = Array.from({ length: 7 }, (_, k) => {
+    const a = (k / 7) * Math.PI * 2;
+    return tube(scene, (t) => ({ at: [Math.cos(a) * 0.42 * t, 0.5 - 0.13 * t * t, Math.sin(a) * 0.42 * t], radius: 0.016 * (1 - 0.6 * t) }), 3, 1, a, BARK, () => 0.9, () => ({ at: [0, 0.5, 0] }));
+  });
+  const tips = [[0.78, 0.36, 0.2], [0.8, 0.36, 2.5], [1.04, 0.29, 4.3]].map(([y, r, a]): Rgb => [Math.cos(a) * r, y - 0.13, Math.sin(a) * r]);
+  return build(close ? 'conifer-close' : 'conifer', [
     // El cono lejano llega al suelo: el tronco se encoge dentro.
-    { ...trunk(scene, 0.6, 0.14), far: () => ({ at: [0, 0.3, 0] }) },
+    ...(close
+      ? [closeTrunk(scene, 0.6, 0.14, { rows: 4, flare: 0.8, bend: 0 }), ...spokes, ...nuts(scene, tips, 0.03, [0.45, 0.3, 0.17], [0, 0.9, 0])]
+      : [{ ...trunk(scene, 0.6, 0.14), far: () => ({ at: [0, 0.3, 0] as Rgb }) }]),
     // Relleno oscuro para que no se transparente entre las ramas.
     cone(scene, 1, 1.4, 0.5, [0.12, 0.22, 0.15], far),
     branches(scene, [[0.5, 0.56, 7], [0.76, 0.48, 7], [1.02, 0.39, 6], [1.27, 0.29, 5], [1.5, 0.19, 4]], [0.24, 0.43, 0.27], far),

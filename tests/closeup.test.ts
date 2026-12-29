@@ -4,13 +4,13 @@ import { Scene } from '@babylonjs/core/scene';
 import { describe, expect, it } from 'vitest';
 import { CRAB } from '../src/scene/critters';
 import { FAR } from '../src/scene/foliageMaterial';
-import { broadleaf, crown, FEW_FRONDS, fern, mangrove, palm, pandanus } from '../src/scene/vegetation';
+import { acacia, broadleaf, conifer, crown, emergent, FEW_FRONDS, fern, fig, mangrove, palm, pandanus, rata } from '../src/scene/vegetation';
 
 describe('detalle de cerca', () => {
   const scene = new Scene(new NullEngine());
   const far = () => crown(scene, 0.68, 0.95, [0.04, 0.95, 0.03], [0.27, 0.45, 0.19]);
 
-  it.each([['hoja ancha', broadleaf], ['mangle', mangrove]])('%s: el tronco detallado añade como mucho 200 triángulos', (_, make) => {
+  it.each([['hoja ancha', broadleaf], ['mangle', mangrove], ['conífera', conifer], ['acacia', acacia], ['higuera', fig], ['metrosidero', rata], ['emergente', emergent]])('%s: el tronco detallado añade como mucho 200 triángulos', (_, make) => {
     const [plain, close] = [make(scene, far()), make(scene, far(), true)].map((mesh) => mesh.getTotalIndices() / 3);
     expect(close).toBeGreaterThan(plain + 100);
     expect(close - plain).toBeLessThanOrEqual(200);
@@ -44,6 +44,23 @@ describe('detalle de cerca', () => {
     const [a, b] = [box(far, 4, wooden(close)), box(simple, 3, wooden(full))];
     a.forEach((v, k) => expect(Math.abs(v - b[k])).toBeLessThan(0.03));
     for (let i = 0; i < far.length / 4; i++) if (wooden(close)(i)) expect(far[i * 4 + 3]).toBeLessThan(12);
+  });
+
+  it.each([['conífera', conifer], ['acacia', acacia], ['higuera', fig], ['metrosidero', rata], ['emergente', emergent]])('%s: antes del relevo, el detalle no asoma del modelo completo', (_, make) => {
+    const [close, full] = [make(scene, far(), true), make(scene, far())];
+    const reach = (data: ArrayLike<number>, stride: number, mesh: typeof close) => {
+      const alpha = mesh.getVerticesData(VertexBuffer.ColorKind)!;
+      let [wide, tall] = [0, 0];
+      for (let i = 0; i < data.length / stride; i++) {
+        if (alpha[i * 4 + 3] < 0.9) continue;
+        wide = Math.max(wide, Math.hypot(data[i * stride], data[i * stride + 2]));
+        tall = Math.max(tall, data[i * stride + 1]);
+      }
+      return { wide, tall };
+    };
+    const [a, b] = [reach(close.getVerticesData(FAR)!, 4, close), reach(full.getVerticesData(VertexBuffer.PositionKind)!, 3, full)];
+    expect(a.wide).toBeLessThanOrEqual(b.wide + 0.01);
+    expect(a.tall).toBeLessThanOrEqual(b.tall + 0.01);
   });
 
   it('antes del relevo, el tronco detallado ya tiene la forma del simple', () => {
