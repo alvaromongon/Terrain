@@ -120,6 +120,9 @@ export class Vegetation {
     this.close = Array.from({ length: TREE_KINDS }, () => null);
     this.close[Tree.Broadleaf] = broadleaf(scene, round, true);
     this.close[Tree.Mangrove] = mangrove(scene, low, true);
+    this.close[Tree.Palm] = palm(scene, 9, true);
+    this.close[Tree.Fern] = fern(scene, 13, true);
+    this.close[Tree.Pandanus] = pandanus(scene, 9, true);
     this.simple = [palm(scene, FEW_FRONDS), build('broadleaf-far', [trunk(scene, 0.7, 0.16), round]), build('conifer-far', [pointed]), build('acacia-far', [trunk(scene, 0.75, 0.12), flat]),
       build('mangrove-far', [trunk(scene, 0.7, 0.1), low]), build('fig-far', [trunk(scene, 0.9, 0.34), wide]), fern(scene, FEW_FRONDS), pandanus(scene, FEW_FRONDS),
       build('rata-far', [trunk(scene, 0.7, 0.13), red]), build('emergent-far', [trunk(scene, 1.6, 0.15), tall])];
@@ -543,25 +546,65 @@ function tube(
   return { mesh, color, part: Part.Bark, shade: Float32Array.from(shades), far: (_, i) => ({ color, ...far(...spots[i]) }), range: CLOSE_RANGE };
 }
 
-/** `trunk` visto de cerca: ocho caras, base ensanchada y algo de curva. De lejos queda como él. */
-function closeTrunk(scene: Scene, height: number, diameter: number, rows: number, flare: number, bend: number): Piece {
-  const width = (t: number) => (diameter / 2) * (1 - 0.4 * t);
+const QUARTER = Math.PI / 2;
+/** Distancia del eje al borde de un palo de cuatro caras de radio 1; las esquinas caen cada 90 grados. */
+const square = (angle: number) => Math.SQRT1_2 / Math.cos(angle - (Math.floor(angle / QUARTER + 1e-6) + 0.5) * QUARTER);
+/** Hacia dónde mira la cara de ese palo que toca en `angle`. */
+const faceOf = (angle: number) => (Math.floor(angle / QUARTER) + 0.5) * QUARTER;
+
+interface TrunkLook {
+  rows: number;
+  /** Cuánto se ensancha la base y cuánto se marcan en ella los cuatro lomos. */
+  flare: number;
+  lobes?: number;
+  bend: number;
+  /** Altura a la que empieza, y grosor de arriba respecto al de abajo. */
+  from?: number;
+  taper?: number;
+  color?: Rgb;
+  /** Cuánto se vence a cada altura; el simple hace lo mismo. */
+  lean?: (y: number) => number;
+}
+
+/** Tronco visto de cerca: ocho caras, base ensanchada y algo de curva. De lejos queda como el de cuatro. */
+function closeTrunk(scene: Scene, height: number, diameter: number, look: TrunkLook): Piece {
+  const { rows, flare, lobes = 0.35, bend, from = 0, taper = 0.6, color = BARK, lean = () => 0 } = look;
+  const width = (t: number) => (diameter / 2) * (1 - (1 - taper) * t);
+  const long = height - from;
   // Las filas se juntan abajo, donde la base se abre.
   const up = (t: number) => t * (0.45 + 0.55 * t);
   return tube(
-    scene, (t) => ({ at: [bend * Math.sin(up(t) * Math.PI), height * up(t), bend * 0.6 * Math.sin(up(t) * 5)], radius: width(up(t)) * (1 + flare * (1 - t) ** 4) }), 8, rows, 0, BARK,
+    scene, (t) => {
+      const y = from + long * up(t);
+      return { at: [lean(y) + bend * Math.sin(up(t) * Math.PI), y, bend * 0.6 * Math.sin(up(t) * 5)], radius: width(up(t)) * (1 + flare * (1 - t) ** 4) };
+    }, 8, rows, 0, color,
     (t) => (0.72 + 0.4 * Math.min(1, t * 2.5)) * (t > 0.8 ? 0.85 : 1),
     (t, angle, middle) => {
-      // Las esquinas del tronco simple caen cada 90 grados; los demás vértices van al centro de sus caras.
-      const quarter = Math.PI / 2;
-      const face = (Math.floor(middle / quarter) + 0.5) * quarter;
-      const r = (width(up(t)) * Math.SQRT1_2) / Math.cos(angle - face);
-      const slope = (0.2 * diameter * Math.SQRT1_2) / height;
+      const face = faceOf(middle);
+      const y = from + long * up(t);
+      const r = width(up(t)) * square(angle);
+      const tilt = (lean(y + 0.01) - lean(y - 0.01)) / 0.02;
+      const slope = ((1 - taper) * (diameter / 2) * Math.SQRT1_2) / long - Math.cos(face) * tilt;
       const l = Math.hypot(1, slope);
-      return { at: [Math.cos(angle) * r, height * up(t), Math.sin(angle) * r], normal: [Math.cos(face) / l, slope / l, Math.sin(face) / l] };
+      return { at: [lean(y) + Math.cos(angle) * r, y, Math.sin(angle) * r], normal: [Math.cos(face) / l, slope / l, Math.sin(face) / l] };
     },
     // Contrafuertes: la base sale en cuatro lomos.
-    (t, angle) => 1 + 0.35 * flare * Math.cos(angle * 4 + 0.6) * (1 - t) ** 4,
+    (t, angle) => 1 + lobes * flare * Math.cos(angle * 4 + 0.6) * (1 - t) ** 4,
+  );
+}
+
+/** `limb` visto de cerca: más caras, el arranque ensanchado y una curva de `sag` hacia abajo. De lejos queda como él. */
+function closeLimb(scene: Scene, from: Rgb, to: Rgb, thick: number, thin: number, color: Rgb, sides: number, rows: number, sag: number): Piece {
+  const [a, b] = [new Vector3(...from), new Vector3(...to)];
+  const turn = Quaternion.FromUnitVectorsToRef(Vector3.Up(), b.subtract(a).normalize(), new Quaternion());
+  const radius = (t: number) => (thick + (thin - thick) * t) / 2;
+  const around = (angle: number, r: number) => new Vector3(Math.cos(angle) * r, 0, Math.sin(angle) * r).applyRotationQuaternion(turn);
+  return tube(
+    scene, (t) => {
+      const p = Vector3.Lerp(a, b, t);
+      return { at: [p.x, p.y - sag * Math.sin(t * Math.PI), p.z], radius: radius(t) * (1 + 0.3 * (1 - t) ** 3) };
+    }, sides, rows, 0, color, (t) => 0.9 + 0.15 * t,
+    (t, angle, middle) => ({ at: Vector3.Lerp(a, b, t).add(around(angle, radius(t) * square(angle))).asArray() as Rgb, normal: around(faceOf(middle), 1).asArray() as Rgb }),
   );
 }
 
@@ -672,7 +715,7 @@ export function crown(scene: Scene, radius: number, flat: number, at: Rgb, color
 
 export function broadleaf(scene: Scene, far: Silhouette, close = false): Mesh {
   return build(close ? 'broadleaf-close' : 'broadleaf', [
-    ...(close ? [closeTrunk(scene, 0.7, 0.16, 5, 0.75, 0.025), ...boughs(scene, 4, 0.32, 0.85, 0.36, 0.075)] : [trunk(scene, 0.7, 0.16)]),
+    ...(close ? [closeTrunk(scene, 0.7, 0.16, { rows: 5, flare: 0.75, bend: 0.025 }), ...boughs(scene, 4, 0.32, 0.85, 0.36, 0.075)] : [trunk(scene, 0.7, 0.16)]),
     crown(scene, 0.58, 0.9, [0.02, 1.1, 0], [0.2, 0.34, 0.15], far),
     sprigs(scene, 36, [0.02, 1.1, 0], [0.6, 0.54, 0.6], 0.6, [0.32, 0.53, 0.23], far),
   ]);
@@ -725,7 +768,7 @@ export function mangrove(scene: Scene, far: Silhouette, close = false): Mesh {
   const root: Rgb = [0.44, 0.33, 0.26];
   return build(close ? 'mangrove-close' : 'mangrove', [
     ...(close
-      ? [closeTrunk(scene, 0.7, 0.1, 3, 0, 0.02), ...closeStilts(scene, 8, 0.52, 0.52, 0.055, root)]
+      ? [closeTrunk(scene, 0.7, 0.1, { rows: 3, flare: 0, bend: 0.02 }), ...closeStilts(scene, 8, 0.52, 0.52, 0.055, root)]
       : [trunk(scene, 0.7, 0.1), ...stilts(scene, 8, 0.52, 0.52, 0.055, root, [0, 0.5, 0])]),
     crown(scene, 0.52, 0.5, [0, 0.86, 0], [0.12, 0.26, 0.12], far),
     sprigs(scene, 34, [0, 0.86, 0], [0.56, 0.3, 0.56], 0.42, [0.2, 0.46, 0.21], far),
@@ -945,6 +988,7 @@ function foliage(scene: Scene, name: string, positions: number[], indices: numbe
 /** Hojas de una palma simple. */
 export const FEW_FRONDS = 5;
 const PALM_HEIGHT = 1.5;
+const PALM_WOOD: Rgb = [0.5, 0.42, 0.32];
 /** Cuánto se vence el tronco a cada altura. */
 const lean = (y: number) => 0.24 * (y / PALM_HEIGHT) ** 2;
 
@@ -1015,37 +1059,83 @@ function rosette(scene: Scene, fronds: number, at: Rgb, ribs: [number, number, n
 /** Distancia a la que una planta de hojas en corona termina de tomar la forma del modelo siguiente. */
 const rangeOf = (fronds: number) => (fronds > FEW_FRONDS ? FULL_RANGE : REMOTE_RANGE);
 
-export function fern(scene: Scene, fronds: number): Mesh {
-  return build('fern', [
-    limb(scene, [0, 0, 0], [0, 0.95, 0], 0.13, 0.08, [0.24, 0.17, 0.12]),
+/** Hoja nueva de helecho, aún enrollada: sube y se cierra en espiral. De lejos se recoge en el tronco. */
+function crozier(scene: Scene, base: Rgb, angle: number, height: number): Piece {
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  const curl = height * 0.24;
+  const spine: Spine = (t) => {
+    // Un tramo de tallo; el resto, vuelta y cuarto cada vez más cerrada.
+    const wound = Math.max(0, (t - 0.23) / 0.77);
+    const r = curl * (1 - 0.65 * wound);
+    const turned = wound * 2.5 * Math.PI;
+    const stem = Math.min(1, t / 0.23);
+    const out = height * 0.25 * stem * stem + (wound > 0 ? curl - Math.cos(turned) * r : 0);
+    const y = (height - curl) * stem + (wound > 0 ? Math.sin(turned) * r : 0);
+    return { at: [base[0] + c * out, base[1] + y, base[2] + s * out], radius: 0.026 * (1 - 0.45 * t) };
+  };
+  return { ...tube(scene, spine, 3, 9, angle, [0.46, 0.56, 0.2], (t) => 0.75 + 0.45 * t, () => ({ at: base })), part: Part.Crown };
+}
+
+export function fern(scene: Scene, fronds: number, close = false): Mesh {
+  const wood: Rgb = [0.24, 0.17, 0.12];
+  return build(close ? 'fern-close' : 'fern', [
+    ...(close
+      ? [closeTrunk(scene, 0.95, 0.13, { rows: 5, flare: 0.6, bend: 0.015, taper: 0.08 / 0.13, color: wood }), ...[0.6, 3.5].map((a, k) => crozier(scene, [0, 0.93, 0], a, 0.38 - 0.08 * k))]
+      : [limb(scene, [0, 0, 0], [0, 0.95, 0], 0.13, 0.08, wood)]),
     rosette(scene, fronds, [0, 0.94, 0], [[0.02, 0, 0.07], [0.32, 0.17, 0.2], [0.68, 0.12, 0.2], [0.94, -0.12, 0.08]], 0.22, [0.36, 0.6, 0.2]),
   ], rangeOf(fronds));
 }
 
-export function pandanus(scene: Scene, fronds: number): Mesh {
+/** Frutos que solo se ven de cerca: de lejos se recogen en `into`. */
+const nuts = (scene: Scene, spots: Rgb[], size: number, color: Rgb, into: Rgb): Piece[] =>
+  spots.map((at) => ({ ...leafy(blob(scene, size, 1.15, at), color), far: () => ({ at: into }), range: CLOSE_RANGE }));
+
+export function pandanus(scene: Scene, fronds: number, close = false): Mesh {
   const wood: Rgb = [0.5, 0.43, 0.34];
   const heads: Rgb[] = [[0.3, 1, 0.06], [-0.24, 0.88, 0.22], [-0.04, 1.14, -0.28]];
   const fork: Rgb = [0, 0.6, 0];
-  return build('pandanus', [
-    limb(scene, [0, 0.12, 0], fork, 0.11, 0.09, wood),
-    // Las raíces, como las del mangle, solo se ven de cerca.
-    ...(fronds > FEW_FRONDS ? stilts(scene, 5, 0.26, 0.36, 0.05, wood, [0, 0.3, 0]) : []),
-    ...(fronds === 0 ? [] : heads.map((at) => limb(scene, fork, at, 0.08, 0.06, wood))),
+  return build(close ? 'pandanus-close' : 'pandanus', [
+    ...(close
+      ? [
+        closeTrunk(scene, 0.6, 0.11, { from: 0.12, rows: 2, flare: 0, bend: 0, taper: 0.09 / 0.11, color: wood }),
+        ...closeStilts(scene, 5, 0.26, 0.36, 0.05, wood),
+        ...heads.map((at) => closeLimb(scene, fork, at, 0.08, 0.06, wood, 6, 2, 0.04)),
+        // La piña, naranja, cuelga entre las hojas.
+        ...nuts(scene, [[0.37, 0.88, 0.08]], 0.075, [0.88, 0.46, 0.14], heads[0]),
+      ]
+      : [
+        limb(scene, [0, 0.12, 0], fork, 0.11, 0.09, wood),
+        // Las raíces, como las del mangle, solo se ven de cerca.
+        ...(fronds > FEW_FRONDS ? stilts(scene, 5, 0.26, 0.36, 0.05, wood, [0, 0.3, 0]) : []),
+        ...(fronds === 0 ? [] : heads.map((at) => limb(scene, fork, at, 0.08, 0.06, wood))),
+      ]),
     // Hojas largas como cintas, sin foliolos.
     ...heads.map((at) => rosette(scene, fronds, at, [[0.02, 0, 0.045], [0.2, 0.2, 0.05], [0.42, 0.14, 0.04], [0.58, -0.14, 0.008]], 0.5, [0.38, 0.52, 0.27], Part.Crown, true)),
   ], rangeOf(fronds));
 }
 
-export function palm(scene: Scene, fronds: number): Mesh {
-  const stem = CreateCylinder('trunk', { height: PALM_HEIGHT, diameterBottom: 0.13, diameterTop: 0.07, tessellation: fronds === 0 ? 3 : 4, subdivisions: fronds === 0 ? 1 : 3, cap: Mesh.NO_CAP }, scene);
-  const p = stem.getVerticesData(VertexBuffer.PositionKind)!;
+/** Tronco de la palmera, de cuatro caras o menos. */
+function palmStem(scene: Scene, bare: boolean): Piece {
+  const mesh = CreateCylinder('trunk', { height: PALM_HEIGHT, diameterBottom: 0.13, diameterTop: 0.07, tessellation: bare ? 3 : 4, subdivisions: bare ? 1 : 3, cap: Mesh.NO_CAP }, scene);
+  const p = mesh.getVerticesData(VertexBuffer.PositionKind)!;
   for (let i = 0; i < p.length; i += 3) {
     p[i + 1] += PALM_HEIGHT / 2;
     p[i] += lean(p[i + 1]);
   }
-  stem.setVerticesData(VertexBuffer.PositionKind, p);
-  return build('palm', [
-    { mesh: stem, color: [0.5, 0.42, 0.32], part: Part.Solid },
-    rosette(scene, fronds, [lean(PALM_HEIGHT), PALM_HEIGHT, 0], [[0.02, 0, 0.1], [0.38, 0.2, 0.16], [0.8, 0.08, 0.16], [1.14, -0.32, 0.1]], 0.2, [0.36, 0.53, 0.2]),
+  mesh.setVerticesData(VertexBuffer.PositionKind, p);
+  return { mesh, color: PALM_WOOD, part: Part.Solid };
+}
+
+export function palm(scene: Scene, fronds: number, close = false): Mesh {
+  const top: Rgb = [lean(PALM_HEIGHT), PALM_HEIGHT, 0];
+  const cluster = [0.3, 2.4, 4.5].map((a, k): Rgb => [top[0] + 0.085 * Math.cos(a), top[1] - 0.05 - 0.035 * (k % 2), 0.085 * Math.sin(a)]);
+  return build(close ? 'palm-close' : 'palm', [
+    ...(close
+      ? [
+        { ...closeTrunk(scene, PALM_HEIGHT, 0.13, { rows: 8, flare: 0.7, lobes: 0, bend: 0.01, taper: 0.07 / 0.13, color: PALM_WOOD, lean }), part: Part.Rings },
+        ...nuts(scene, cluster, 0.05, [0.32, 0.36, 0.13], top),
+      ]
+      : [palmStem(scene, fronds === 0)]),
+    rosette(scene, fronds, top, [[0.02, 0, 0.1], [0.38, 0.2, 0.16], [0.8, 0.08, 0.16], [1.14, -0.32, 0.1]], 0.2, [0.36, 0.53, 0.2]),
   ], rangeOf(fronds));
 }

@@ -16,6 +16,36 @@ describe('detalle de cerca', () => {
     expect(close - plain).toBeLessThanOrEqual(200);
   });
 
+  it.each([['palmera', palm, 9], ['helecho', fern, 13], ['pandano', pandanus, 9]])('%s: el tronco detallado añade entre 50 y 200 triángulos', (_, make, fronds) => {
+    const extra = (make(scene, fronds, true).getTotalIndices() - make(scene, fronds).getTotalIndices()) / 3;
+    expect(extra).toBeGreaterThan(50);
+    expect(extra).toBeLessThanOrEqual(200);
+  });
+
+  it.each([['palmera', palm, 9], ['helecho', fern, 13], ['pandano', pandanus, 9]])('%s: antes del relevo, el tronco detallado se ciñe al del completo', (_, make, fronds) => {
+    const [close, full] = [make(scene, fronds, true), make(scene, fronds)];
+    const far = close.getVerticesData(FAR)!;
+    const simple = full.getVerticesData(VertexBuffer.PositionKind)!;
+    const box = (data: ArrayLike<number>, stride: number, keep: (i: number) => boolean) => {
+      const [low, high] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+      for (let i = 0; i < data.length / stride; i++) {
+        if (!keep(i)) continue;
+        for (let k = 0; k < 3; k++) {
+          low[k] = Math.min(low[k], data[i * stride + k]);
+          high[k] = Math.max(high[k], data[i * stride + k]);
+        }
+      }
+      return [...low, ...high];
+    };
+    const wooden = (mesh: typeof close) => {
+      const alpha = mesh.getVerticesData(VertexBuffer.ColorKind)!;
+      return (i: number) => alpha[i * 4 + 3] > 0.9;
+    };
+    const [a, b] = [box(far, 4, wooden(close)), box(simple, 3, wooden(full))];
+    a.forEach((v, k) => expect(Math.abs(v - b[k])).toBeLessThan(0.03));
+    for (let i = 0; i < far.length / 4; i++) if (wooden(close)(i)) expect(far[i * 4 + 3]).toBeLessThan(12);
+  });
+
   it('antes del relevo, el tronco detallado ya tiene la forma del simple', () => {
     const mesh = broadleaf(scene, far(), true);
     const at = mesh.getVerticesData(FAR)!;
