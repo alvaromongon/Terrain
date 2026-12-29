@@ -4,6 +4,7 @@ import { Scene } from '@babylonjs/core/scene';
 import { describe, expect, it } from 'vitest';
 import { CRAB, PIGEON, ROOSTING_BAT } from '../src/scene/critters';
 import { FAR } from '../src/scene/foliageMaterial';
+import { TRIANGLES } from '../src/scene/wildlife';
 import { acacia, broadleaf, conifer, crown, emergent, FEW_FRONDS, fern, fig, mangrove, palm, pandanus, rata } from '../src/scene/vegetation';
 
 describe('detalle de cerca', () => {
@@ -96,6 +97,15 @@ describe('detalle de cerca', () => {
 
   it('el pandano a media distancia no pasa de 130 triángulos', () => {
     expect(pandanus(scene, FEW_FRONDS).getTotalIndices() / 3).toBeLessThanOrEqual(130);
+  });
+
+  it.each(['birds', 'seabirds', 'bats', 'raptors', 'sharks'])('%s: entre 60 y 100 triángulos', (name) => {
+    expect(TRIANGLES[name]).toBeGreaterThanOrEqual(60);
+    expect(TRIANGLES[name]).toBeLessThanOrEqual(100);
+  });
+
+  it('peces y alevines siguen en 11 triángulos o menos', () => {
+    expect(Math.max(TRIANGLES.fish, TRIANGLES.fry)).toBeLessThanOrEqual(11);
   });
 
   it.each([['cangrejo', CRAB], ['paloma posada', PIGEON], ['murciélago colgado', ROOSTING_BAT]])('%s: entre 100 y 150 triángulos', (_, body) => {
