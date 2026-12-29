@@ -126,7 +126,7 @@ Lo que se ve y se toca (`src/scene`, interfaz): gráficos, cámara, movimiento, 
 
 Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests y cómo se trabaja en el repo.
 
-- Medir la fluidez en un móvil y en el zoom máximo. Dato conocido: 120 FPS a resolución completa en el ordenador de Álvaro, desde la isla entera hasta la selva de cerca (725.000 triángulos). En su móvil, 60 FPS a resolución completa con los años pasando (210.000 triángulos).
+- Rendimiento: medido en el ordenador y el móvil de Álvaro, con límites y conclusiones en [rendimiento](rendimiento/README.md). Falta probar un móvil más modesto.
 - Probar los gestos táctiles y Safari en dispositivos reales: solo se han simulado.
 - Guardar y compartir partidas **[P]**.
 

@@ -47,7 +47,7 @@ El detalle cercano se calcula al acercarse, en el worker y a partir de la semill
 
 Las olas avanzan hacia la orilla, mojan la arena y rompen en el borde del arrecife, así que los pasos se ven desde lejos (`src/scene/shore.ts`). Las nubes se forman donde más llueve, las cruza el alisio y se apartan al acercarse o al activar una capa (`src/scene/clouds.ts`). Las copas tienen hojas y se mecen con el viento (`src/scene/foliageMaterial.ts`), y el volcán activo echa humo (`src/scene/smoke.ts`). Solo se dibuja la vegetación que queda a la vista. Si el equipo baja de 40 FPS se reduce la resolución, y se recupera cuando va sobrado (`src/scene/quality.ts`).
 
-Para medir el rendimiento, marca «Mostrar FPS» en «Pruebas», pulsa `F` sobre el mapa o añade `?fps` a la dirección, antes de `#`.
+Para medir el rendimiento, marca «Mostrar FPS» en «Pruebas», pulsa `F` sobre el mapa o añade `?fps` a la dirección, antes de `#`. Límites, resultados y decisiones: [docs/rendimiento](docs/rendimiento/README.md).
 
 ## Estaciones y crecidas
 
@@ -58,7 +58,7 @@ Se calculan al generar la isla (`src/gen/seasons.ts`), así que el juego puede u
 - **Forma de los ríos** (`shapeRivers` en `src/gen/hydrology.ts`): meandros en el llano, anchos variables, nacimientos finos y afluentes que entran a favor de la corriente. El agua fluye río abajo, con el fondo visible en la orilla, piedras en los rápidos y espuma al pie de los saltos y en las confluencias. En las orillas mansas crecen taro y juncos, y los árboles se juntan junto a los cauces, también en los torrentes de la zona seca.
 - **Régimen de los ríos**: cada tramo es permanente o torrente según el agua que su cuenca aporta sin lluvias. Un mismo río puede secarse al cruzar la zona árida.
 - **Riesgo de inundación**: altura de cada celda sobre el cauce al que desagua, comparada con lo que sube ese río en una crecida. Distingue lo que se inunda cada año, lo que solo se inunda en crecidas excepcionales y lo que está a salvo.
-- **Plantas de lejos** (`src/scene/vegetation.ts`): cada especie tiene varios modelos, más simples cuanto más lejos, y pasa de uno a otro sin saltos. En la peor vista medida se dibujan unos 700 mil triángulos.
+- **Plantas de lejos** (`src/scene/vegetation.ts`): cada especie tiene varios modelos, más simples cuanto más lejos, y pasa de uno a otro sin saltos. En la peor panorámica baja medida se dibujan unos 800 mil triángulos.
 - **Suelo** (`src/gen/soil.ts`): lo buena que es cada celda para cultivar. Cuentan la lluvia, la lava antigua, la ceniza que el alisio lleva hacia el este, el limo de las crecidas, la pendiente y el frío. La lava reciente es estéril. Se consulta con un clic en el terreno o con la capa «Calidad del suelo», que encoge los árboles para que se vea lo que hay debajo.
 - **Cuencas** (`src/gen/basins.ts`): la isla se divide por sus divisorias de aguas. Cada cuenca se llama como su río principal y se describe por los biomas que más ocupan.
 - **Rótulos por altura** (`src/scene/levels.ts`): de lejos, cuencas con lo que hay en ellas y viento; a media altura, ríos, cumbres, calas y el borde de lo que se inunda cada año; de cerca, solo el paisaje y los nombres próximos. Son rótulos y líneas: el terreno solo se colorea con los botones.
