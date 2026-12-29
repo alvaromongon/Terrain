@@ -21,7 +21,8 @@ Los dos equipos son de gama alta (M3 Pro y Adreno 740). Otros aguantarán menos.
 
 - **Los triángulos no son lo que más cuesta en el Mac.** La isla entera tiene menos que la selva de cerca y tarda más. Con las personas y casas de la prueba, 3 millones de triángulos cuestan alrededor de 1,5 ms en el Mac y 5,6 en el móvil.
 - **En el Mac no hay una capa culpable.** En la isla entera, suelo, plantas y mar cuestan entre 1,2 y 1,4 ms cada uno, de 7,9. Casi la mitad no se va al apagar ninguna.
-- **En el móvil lo más caro son las plantas**: 7,7 ms en las dos vistas. Si hay que ganar tiempo, se empieza por ahí.
+- **El detalle de cerca no se nota en el Mac**: entre 0,2 ms menos y 0,2 más que antes del PR 47, lo mismo que varía la medida. En el móvil la diferencia va en los dos sentidos y no se puede concluir nada, salvo que mantiene 60 FPS.
+- **En el móvil lo más caro son las plantas**: entre 6,9 y 8,9 ms según la vista y la pasada. Si hay que ganar tiempo, se empieza por ahí.
 - **Los milisegundos del móvil varían mucho**: la misma vista marcó 14,8 y 20,1 en una sola pasada. Ahí valen más los FPS.
 
 ## Qué se ha hecho
