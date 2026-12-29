@@ -2,7 +2,7 @@ import { MAP_KM } from './cards';
 import { Game } from './game';
 import type { Island } from './gen/island';
 import { hashSeed } from './gen/random';
-import type { WorkerRequest, WorkerResponse } from './gen/worker';
+import type { WorkerRequest, WorkerResponse } from './worker';
 import type { Volcanism } from './gen/volcanoes';
 import { isTorrent } from './gen/seasons';
 import type { Asked, Disturbance } from './gen/ecosystem';
@@ -43,7 +43,7 @@ function load(text: string, replace = false): void {
 
   // El worker sigue vivo mientras se ve la isla: calcula el detalle de cerca.
   worker?.terminate();
-  worker = new Worker(new URL('./gen/worker.ts', import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   const current = worker;
   ask = (request) => current.postMessage(request);
   notice.hidden = true;

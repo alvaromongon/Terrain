@@ -1,6 +1,6 @@
-import { buildChunk, CHUNK, chunkVisible, DetailedGround, type ChunkGeometry } from '../scene/chunks';
-import { Ecosystem, type Asked, type Disturbance, type LifeState, type Year } from './ecosystem';
-import { generateIsland, type Island } from './island';
+import { buildChunk, CHUNK, chunkVisible, DetailedGround, type ChunkGeometry } from './scene/chunks';
+import { Ecosystem, type Asked, type Disturbance, type LifeState, type Year } from './gen/ecosystem';
+import { generateIsland, type Island } from './gen/island';
 
 export type WorkerRequest =
   | { type: 'island'; seed: number; size: number }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_PACE, PACES } from '../src/clock';
 import { Game, REACH } from '../src/game';
 import type { LifeState, Year } from '../src/gen/ecosystem';
-import type { LifeMessage, WorkerRequest } from '../src/gen/worker';
+import type { LifeMessage, WorkerRequest } from '../src/worker';
 
 const field = (v: number) => new Float32Array([v]);
 /** Un ecosistema de una sola celda. */

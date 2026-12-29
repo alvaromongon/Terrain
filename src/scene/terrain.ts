@@ -7,7 +7,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
 import { Tree, TREE_STRIDE, type Island } from '../gen/island';
-import type { ChunkMessage } from '../gen/worker';
+import type { ChunkMessage } from '../worker';
 import { LEVELS, levelFor } from './chunks';
 import type { LifeMap } from './lifeMap';
 import { createGroundMaterial, type SeasonState } from './groundMaterial';

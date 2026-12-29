@@ -9,7 +9,7 @@ import { SUN, type Island } from '../gen/island';
 import { MapCamera } from './camera';
 import { seaLevel, surfaceAt, toGridX, toGridY, toWorldX, toWorldZ, WORLD } from './space';
 import type { SeasonState } from './groundMaterial';
-import type { ChunkMessage, LifeChange } from '../gen/worker';
+import type { ChunkMessage, LifeChange } from '../worker';
 import { AdaptiveResolution } from './quality';
 import { Labels } from './labels';
 import { Terrain, type ChunkRequester } from './terrain';

@@ -6,7 +6,7 @@ import { ECO_SCALE, fireSurvival, type LifeState } from '../gen/ecosystem';
 import { hash2 } from '../gen/random';
 import { groundLeft, muddiness, murkiness, streamLeft } from '../gen/explain';
 import { TREE_STRIDE, type Island } from '../gen/island';
-import type { LifeChange } from '../gen/worker';
+import type { LifeChange } from '../worker';
 import { Stands } from './stands';
 
 /** Segundos que tarda en verse un cambio. */
