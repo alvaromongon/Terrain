@@ -4,6 +4,28 @@ Datos en crudo, de la más reciente a la más antigua. Qué significan: [README.
 
 Cada celda es **ms por fotograma (de ellos, los de mover a la gente)**. Casas: una por cada cinco personas.
 
+## 2026-12-29 · Detalle de cerca en todas las especies, sin tarjeta gráfica
+
+Triángulos en las seis panorámicas bajas (`tres` y `sevilla`), una pasada. «Antes» es el commit `124a2d1`. El tiempo en un equipo real está sin medir.
+
+| | Antes | Con palmera, helecho y pandano | Con todos los árboles | Con los animales |
+|---|---|---|---|---|
+| Total, media | 712.000 | 714.000 | 750.000 | 757.000 |
+| Total, peor vista | 778.000 | 783.000 | 868.000 | 907.000 |
+| Extra de los troncos, media | 22.000 | 30.000 | 51.000 | 51.000 |
+| Extra de los troncos, peor vista | 41.000 | 50.000 | 77.000 | 77.000 |
+
+Entre las dos últimas columnas los árboles no cambian: la diferencia en la peor vista mezcla los animales con lo que varía el terreno de una pasada a otra.
+
+Animales, con todos los grupos y los cupos llenos; sale igual en las dos semillas:
+
+| | Antes | Ahora |
+|---|---|---|
+| Palomas, aves marinas, murciélagos, rapaces y tiburones | 2.069 | 9.086 |
+| Palomas posadas y murciélagos colgados | 1.074 | 4.988 |
+| Cangrejos, peces y alevines, sin cambios | 11.872 | 11.872 |
+| Total | 15.015 | 25.946 |
+
 ## 2026-12-29 · Con los PR 44 y 45
 
 Commit `7260c18`. Una pasada por equipo.

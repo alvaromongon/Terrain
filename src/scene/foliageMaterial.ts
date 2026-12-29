@@ -21,6 +21,8 @@ import { detailTexture } from './groundMaterial';
 export const enum Part {
   /** Roca: cada una se talla distinta según dónde está. */
   Stone = 2,
+  /** Tronco de palmera visto de cerca, con los anillos que dejan las hojas al caer. */
+  Rings = 1.35,
   /** Tronco visto de cerca, con la corteza agrietada. */
   Bark = 1.2,
   Solid = 1,
@@ -185,6 +187,13 @@ class FoliagePlugin extends MaterialPluginBase {
           baseColor.rgb *= 1.0 + (grain.b - 0.5) * 0.8 + (veins - 0.5) * 0.45;
           float moss = damp * smoothstep(0.45, 0.8, face.y + (grain.b - 0.5) * 0.9);
           baseColor.rgb = mix(baseColor.rgb, vec3(0.25, 0.38, 0.13) * (0.7 + 0.7 * grain.b), moss * 0.85);
+        } else if (vPart > 1.28) {
+          // Anillos algo irregulares. Se borran con la distancia, como la corteza.
+          float rough = 1.0 - smoothstep(5.0, 10.0, length(vEyePosition.xyz - vPositionW));
+          float grain = texture2D(leafNoise, vSpot.xz * 3.0 + vSpot.y * 0.7).b;
+          float ring = fract(vSpot.y * 15.0 + grain * 0.5);
+          float scar = smoothstep(0.0, 0.1, ring) * smoothstep(0.4, 0.15, ring);
+          baseColor.rgb *= 1.0 + rough * ((ring - 0.5) * 0.22 - 0.3 * scar + (grain - 0.5) * 0.4);
         } else if (vPart > 1.1) {
           // Grietas a lo largo del tronco. Se borran antes de que lo releve el modelo sin corteza.
           float rough = 1.0 - smoothstep(5.0, 10.0, length(vEyePosition.xyz - vPositionW));

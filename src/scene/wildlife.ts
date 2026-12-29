@@ -8,10 +8,10 @@ import { ECO_SCALE, type LifeState } from '../gen/ecosystem';
 import { sample, type Island } from '../gen/island';
 import { createRng } from '../gen/random';
 import { TIDE_RANGE } from '../gen/sea';
+import { Shape, type Body, type Point, type Rgb } from './bodies';
 import type { Levels } from './levels';
 import { seaLevel, surfaceAt, toGridX, toGridY, toWorldX, toWorldZ, WORLD } from './space';
 
-type Rgb = readonly [number, number, number];
 /** Vértice de un animal que mira hacia +z: posición, color y cuánto se mueve al aletear o colear. */
 type Corner = readonly [x: number, y: number, z: number, color: Rgb, move: number];
 
@@ -33,76 +33,100 @@ interface Kind {
   /** Un cuerpo por color: cada grupo es de uno. */
   bodies: readonly (readonly Corner[])[];
   triangles: readonly number[];
+  /** Cuerpo con volumen. */
+  solid?: boolean;
   /** Aleteo: ritmo, amplitud y cuánto planean, de 0 a 1. Los peces no tienen. */
   wing?: { rate: number; lift: number; glide: number };
   /** Hacia dónde se marchan: arriba o al fondo. */
   leave: number;
 }
 
-const bird = (back: Rgb, wing: Rgb, tip: Rgb): Corner[] => [
-  [0, 0, 0.2, back, 0], [0.045, 0, 0, back, 0], [-0.045, 0, 0, back, 0], [0.05, 0, -0.22, wing, 0], [-0.05, 0, -0.22, wing, 0], [0, 0.035, 0.02, back, 0],
-  [0.03, 0.01, 0.09, back, 0], [0.03, 0.01, -0.06, wing, 0], [0.19, 0.01, 0.07, wing, 0.5], [0.17, 0.01, -0.06, wing, 0.5], [0.36, 0.01, -0.06, tip, 1],
-  [-0.03, 0.01, 0.09, back, 0], [-0.03, 0.01, -0.06, wing, 0], [-0.19, 0.01, 0.07, wing, 0.5], [-0.17, 0.01, -0.06, wing, 0.5], [-0.36, 0.01, -0.06, tip, 1],
-];
+/** Cuerpo de caras sueltas, como los de `Shape`, en el formato de los grupos. */
+const loose = ({ positions, colors }: Body): Corner[] => Array.from({ length: positions.length / 3 }, (_, i) => [
+  positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2], [colors[i * 4], colors[i * 4 + 1], colors[i * 4 + 2]], colors[i * 4 + 3],
+]);
+/** Un triángulo cada tres vértices. */
+const inOrder = (body: readonly Corner[]) => body.map((_, i) => i);
+
+/** Corte del ala a lo ancho, del hombro a la punta: distancia al cuerpo, altura, y dónde empieza y acaba. */
+type Chord = readonly [x: number, y: number, front: number, rear: number];
+
+/** Dos alas con el lomo levantado, que se mueven más cuanto más lejos del cuerpo. `paint`: tramo y si es la mitad delantera. */
+function wings(shape: Shape, chords: readonly Chord[], paint: (part: number, front: boolean) => Rgb): void {
+  const points = chords.map(([x, y, front, rear]): [Point, Point, Point] => [[x, y, front], [x, y + (front - rear) * 0.09, front * 0.62 + rear * 0.38], [x, y - 0.004, rear]]);
+  for (let k = 1; k < points.length; k++) {
+    const [a, b] = [points[k - 1], points[k]];
+    for (const half of [0, 1]) shape.pair(paint(k - 1, half === 0), a[half], b[half], b[half + 1]).pair(paint(k - 1, half === 0), a[half], b[half + 1], a[half + 1]);
+  }
+}
+/** Aleteo: nada en el hombro y todo en la punta. */
+const flapping = (shoulder: number, span: number) => ([x]: Point) => Math.min(1, Math.max(0, (Math.abs(x) - shoulder) / (span - shoulder)));
+
+/** Paloma en vuelo, con el pecho lleno y la cola en abanico. */
+const pigeon = (back: Rgb, wing: Rgb, tip: Rgb): Corner[] => {
+  const shape = new Shape(flapping(0.035, 0.36));
+  shape.loft([
+    { y: 0.012, z: 0.165, w: 0.022, h: 0.023 }, { y: 0.004, z: 0.105, w: 0.032, h: 0.031 }, { y: 0, z: 0.03, w: 0.05, h: 0.043 }, { y: 0.002, z: -0.06, w: 0.038, h: 0.03 },
+  ], 6, [0, 0.01, 0.192], [0, 0.005, -0.16], (part, up) => (part > 1 && up > 0.3 ? wing : back));
+  shape.pair([0.75, 0.25, 0.18], [0, 0.016, 0.185], [0.007, 0.006, 0.185], [0, 0.004, 0.225]).pair([0.08, 0.06, 0.06], [0.02, 0.026, 0.176], [0.024, 0.016, 0.168], [0.017, 0.017, 0.184]);
+  wings(shape, [[0.035, 0.018, 0.1, -0.07], [0.13, 0.024, 0.105, -0.075], [0.23, 0.02, 0.055, -0.075], [0.36, 0.01, -0.06, -0.085]], (part, front) => (part === 2 || (part === 1 && !front) ? tip : wing));
+  return loose(shape.pair(wing, [0, 0.012, -0.1], [0.022, 0.008, -0.1], [0.055, 0.004, -0.235]).pair(tip, [0, 0.012, -0.1], [0.055, 0.004, -0.235], [0, 0.006, -0.25]));
+};
 const fish = (back: Rgb, side: Rgb, tail: Rgb): Corner[] => [
   [0, 0.03, 0.03, back, 0.1], [0, 0, 0.17, back, 0], [0.032, 0, 0.12, side, 0], [0.042, 0, 0.04, side, 0.1], [0.026, 0, -0.07, side, 0.4], [0, 0, -0.13, side, 0.7],
   [-0.026, 0, -0.07, side, 0.4], [-0.042, 0, 0.04, side, 0.1], [-0.032, 0, 0.12, side, 0], [0.038, 0, -0.21, tail, 1], [0, 0, -0.175, tail, 1], [-0.038, 0, -0.21, tail, 1],
 ];
 
+/** Paloma imperial, gris con alas oscuras, y paloma de fruta, verdosa. */
+const PIGEONS = [pigeon([0.93, 0.92, 0.9], [0.62, 0.66, 0.68], [0.2, 0.25, 0.28]), pigeon([0.93, 0.95, 0.84], [0.72, 0.8, 0.66], [0.3, 0.4, 0.3])];
 const BIRDS: Kind = {
-  name: 'birds', fewest: 2, members: 5, groups: 9, spacing: 22, roam: [2.6, 5], speed: 1.4, spread: 1.8, size: 0.95, leave: 5, wing: { rate: 11, lift: 0.2, glide: 0.82 },
-  // Paloma imperial, gris con alas oscuras, y paloma de fruta, verdosa.
-  bodies: [bird([0.93, 0.92, 0.9], [0.62, 0.66, 0.68], [0.2, 0.25, 0.28]), bird([0.93, 0.95, 0.84], [0.72, 0.8, 0.66], [0.3, 0.4, 0.3])],
-  triangles: [0, 1, 5, 0, 5, 2, 5, 1, 3, 5, 3, 4, 5, 4, 2, 6, 8, 7, 8, 9, 7, 8, 10, 9, 11, 12, 13, 13, 12, 14, 13, 14, 15],
+  name: 'birds', solid: true, fewest: 2, members: 5, groups: 9, spacing: 22, roam: [2.6, 5], speed: 1.4, spread: 1.8, size: 0.95, leave: 5, wing: { rate: 11, lift: 0.2, glide: 0.82 },
+  bodies: PIGEONS, triangles: inOrder(PIGEONS[0]),
 };
-/** Animal simétrico: el eje del cuerpo y el lado derecho, que se refleja. Los triángulos del lado se numeran tras el eje. */
-function winged(spine: readonly Corner[], half: readonly Corner[], triangles: readonly number[]): { body: Corner[]; triangles: number[] } {
-  const mirrored = half.map(([x, y, z, color, move]): Corner => [-x, y, z, color, move]);
-  return {
-    body: [...spine, ...half, ...mirrored],
-    triangles: [...triangles, ...triangles.map((i) => (i < spine.length ? i : i + half.length))],
-  };
-}
-
 /** Ave marina: alas largas y estrechas. `tail`: [largo de las puntas, largo del centro]; más largas las puntas, cola en horquilla. */
-const seabird = (body: Rgb, cap: Rgb, bill: Rgb, wing: Rgb, edge: Rgb, tip: Rgb, tail: readonly [number, number]) => winged(
-  [[0, 0, 0.3, bill, 0], [0, 0.03, 0.17, cap, 0], [0, 0.04, 0.02, body, 0], [0, 0.005, -tail[1], body, 0]],
-  [
-    [0.022, 0.005, 0.19, cap, 0], [0.042, 0, 0.05, body, 0], [0.024, 0, -0.14, body, 0], [0.05, 0, -tail[0], tip, 0],
-    [0.035, 0.015, 0.09, wing, 0], [0.035, 0.015, 0, edge, 0], [0.24, 0.02, 0.13, wing, 0.4], [0.23, 0.015, 0.045, edge, 0.4], [0.56, 0.01, -0.05, tip, 1],
-  ],
-  [0, 1, 4, 1, 2, 5, 1, 5, 4, 2, 3, 6, 2, 6, 5, 6, 3, 7, 8, 10, 9, 10, 11, 9, 10, 12, 11],
-);
+const seabird = (body: Rgb, cap: Rgb, bill: Rgb, wing: Rgb, edge: Rgb, tip: Rgb, tail: readonly [number, number]): Corner[] => {
+  const shape = new Shape(flapping(0.035, 0.56));
+  shape.loft([
+    { y: 0.012, z: 0.195, w: 0.021, h: 0.022 }, { y: 0.008, z: 0.13, w: 0.028, h: 0.028 }, { y: 0.004, z: 0.04, w: 0.042, h: 0.036 }, { y: 0.004, z: -0.08, w: 0.028, h: 0.022 },
+  ], 6, [0, 0.012, 0.222], [0, 0.005, -0.17], (part, up) => (part < 2 && up > -0.3 ? cap : body));
+  shape.pair(bill, [0, 0.02, 0.21], [0.009, 0.007, 0.21], [0, 0.004, 0.3]);
+  // Codo adelantado y mano hacia atrás.
+  wings(shape, [[0.035, 0.016, 0.09, 0], [0.14, 0.022, 0.125, 0.025], [0.25, 0.022, 0.13, 0.045], [0.41, 0.016, 0.055, 0.005], [0.56, 0.01, -0.045, -0.055]], (part, front) => (part === 3 ? tip : front ? wing : edge));
+  return loose(shape.pair(body, [0, 0.012, -0.12], [0.024, 0.008, -0.11], [0, 0.005, -tail[1]]).pair(tip, [0.024, 0.008, -0.11], [0.012, 0.007, -(tail[1] + 0.12) / 2], [0.05, 0, -tail[0]]));
+};
 // Charrán: capirote negro y cola en horquilla. Piquero: más recio, con el borde de las alas negro y la cola en cuña.
 const TERN = seabird([1, 1, 1], [0.1, 0.1, 0.13], [0.95, 0.45, 0.15], [0.86, 0.9, 0.94], [0.95, 0.97, 1], [0.55, 0.6, 0.66], [0.36, 0.2]);
 const BOOBY = seabird([1, 0.98, 0.94], [1, 0.95, 0.8], [0.55, 0.7, 0.8], [0.98, 0.98, 0.97], [0.12, 0.11, 0.12], [0.08, 0.08, 0.09], [0.24, 0.33]);
 const SEABIRDS: Kind = {
   ...BIRDS, name: 'seabirds', least: 0.25, fewest: 2, members: 5, groups: 5, spacing: 24, roam: [3, 6], speed: 1.9, spread: 2.4, size: 0.85,
   // Planean mucho y baten poco.
-  wing: { rate: 7, lift: 0.17, glide: 0.92 }, bodies: [TERN.body, BOOBY.body], triangles: TERN.triangles,
+  wing: { rate: 7, lift: 0.17, glide: 0.92 }, bodies: [TERN, BOOBY], triangles: inOrder(TERN),
 };
 
 /** Zorro volador: alas de membrana con picos entre los dedos, cuello dorado, orejas y casi sin cola. */
 const FLYING_FOX = (() => {
-  const [fur, gold, skin, bone]: Rgb[] = [[0.27, 0.2, 0.15], [0.78, 0.53, 0.22], [0.17, 0.13, 0.12], [0.36, 0.27, 0.22]];
-  return winged(
-    [[0, 0.005, 0.25, fur, 0], [0, 0.045, 0.16, fur, 0], [0, 0.055, 0.08, gold, 0], [0, 0.045, -0.04, fur, 0], [0, 0, -0.14, fur, 0]],
-    [
-      [0.032, 0.01, 0.15, fur, 0], [0.055, 0, 0.07, gold, 0], [0.045, 0, -0.06, fur, 0], [0.04, 0.095, 0.15, bone, 0],
-      // Hombro, muñeca y punta; después, dedos y huecos del borde trasero hasta la cadera.
-      [0.04, 0.015, 0.09, bone, 0], [0.25, 0.03, 0.17, bone, 0.4], [0.56, 0, 0, bone, 1], [0.42, 0, -0.02, skin, 0.75], [0.38, 0, -0.14, bone, 0.7],
-      [0.27, 0.005, -0.06, skin, 0.48], [0.2, 0.005, -0.17, bone, 0.36], [0.12, 0.01, -0.08, skin, 0.2], [0.035, 0.005, -0.13, skin, 0],
-    ],
-    [
-      0, 1, 5, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 4, 7, 1, 5, 8,
-      10, 11, 12, 10, 12, 13, 10, 13, 14, 10, 14, 15, 10, 15, 16, 10, 16, 17, 10, 17, 9,
-    ],
-  );
+  const [fur, gold, skin, web, bone, dark]: Rgb[] = [[0.3, 0.22, 0.16], [0.86, 0.57, 0.23], [0.19, 0.14, 0.13], [0.25, 0.18, 0.16], [0.42, 0.31, 0.25], [0.06, 0.04, 0.04]];
+  const shape = new Shape(flapping(0.035, 0.56));
+  shape.loft([
+    { y: 0.012, z: 0.205, w: 0.018, h: 0.016 }, { y: 0.022, z: 0.16, w: 0.034, h: 0.034 }, { y: 0.02, z: 0.09, w: 0.056, h: 0.046 }, { y: 0.012, z: -0.03, w: 0.05, h: 0.038 },
+  ], 6, [0, 0.008, 0.25], [0, 0, -0.15], (part) => (part === 2 ? gold : fur));
+  shape.pair(bone, [0.012, 0.045, 0.16], [0.034, 0.035, 0.15], [0.04, 0.1, 0.145]).pair(dark, [0.022, 0.034, 0.188], [0.029, 0.026, 0.176], [0.018, 0.024, 0.2]);
+  // Hombro, muñeca y punta; después, dedos y huecos del borde trasero hasta la cadera.
+  const [shoulder, wrist]: Point[] = [[0.04, 0.02, 0.1], [0.25, 0.035, 0.17]];
+  const hem: Point[] = [[0.56, 0, 0], [0.42, 0, -0.02], [0.38, 0, -0.14], [0.27, 0.005, -0.06], [0.2, 0.005, -0.17], [0.12, 0.01, -0.08], [0.035, 0.005, -0.13]];
+  hem.slice(1).forEach((p, k) => shape.pair(k % 2 ? skin : web, wrist, hem[k], p));
+  shape.pair(web, wrist, hem[6], shoulder);
+  // El brazo y los dedos, como varillas algo por encima de la membrana.
+  const rod = (a: Point, b: Point, wide: number) => shape.pair(bone, [a[0], a[1] + 0.006, a[2] + wide], [a[0], a[1] + 0.006, a[2] - wide], [b[0], b[1] + 0.004, b[2]]);
+  rod(wrist, shoulder, 0.014);
+  rod(shoulder, wrist, 0.014);
+  for (const k of [0, 2, 4]) rod(wrist, hem[k], 0.01);
+  return loose(shape);
 })();
 const BATS: Kind = {
   ...BIRDS, name: 'bats', fewest: 2, members: 4, groups: 4, spacing: 32, roam: [4, 7], speed: 1, spread: 2.2, size: 1.1,
   // Aletean sin parar, despacio y con amplitud.
-  wing: { rate: 5.5, lift: 0.3, glide: 0 }, bodies: [FLYING_FOX.body], triangles: FLYING_FOX.triangles,
+  wing: { rate: 5.5, lift: 0.3, glide: 0 }, bodies: [FLYING_FOX], triangles: inOrder(FLYING_FOX),
 };
 const FISH: Kind = {
   name: 'fish', fewest: 8, members: 16, groups: 44, spacing: 5, roam: [0.7, 1.7], speed: 0.4, spread: 0.95, size: 1.5, leave: -0.3,
@@ -115,39 +139,49 @@ const FRY: Kind = { ...FISH, name: 'fry', least: 0.05, fewest: 7, members: 12, g
 };
 /** Tiburón gris, visto sobre todo desde arriba: cuerpo en huso, aletas del pecho y dorsal, y la cola que lo empuja. */
 const SHARK = (() => {
-  const [back, side, tip]: Rgb[] = [[0.27, 0.31, 0.35], [0.42, 0.47, 0.5], [0.1, 0.11, 0.13]];
-  return winged(
-    // Hocico, lomo, base de la cola, vientre de la cola, punta de la dorsal y las dos de la cola.
-    [[0, 0.01, 0.46, side, 0], [0, 0.05, 0.2, back, 0], [0, 0.05, -0.06, back, 0.1], [0, 0.02, -0.38, back, 0.65], [0, 0.15, -0.08, tip, 0.12], [0, 0.13, -0.56, tip, 1], [0, -0.05, -0.47, tip, 0.9]],
-    [
-      [0.036, 0, 0.41, side, 0], [0.062, 0, 0.24, side, 0], [0.066, 0, 0.06, side, 0], [0.036, 0, -0.18, side, 0.3], [0.014, 0, -0.38, side, 0.65],
-      // Aleta del pecho, la de detrás y el grosor de la cola.
-      [0.21, -0.02, -0.02, tip, 0], [0.085, 0, -0.24, side, 0.4], [0.035, 0.03, -0.54, tip, 1],
-    ],
-    [0, 1, 7, 1, 8, 7, 1, 2, 9, 1, 9, 8, 2, 10, 9, 2, 3, 10, 3, 11, 10, 8, 12, 9, 9, 13, 10, 1, 4, 2, 3, 5, 14, 3, 14, 11, 3, 14, 6],
-  );
+  const [back, side, belly, tip, dark]: Rgb[] = [[0.27, 0.31, 0.35], [0.4, 0.45, 0.49], [0.72, 0.75, 0.76], [0.1, 0.11, 0.13], [0.05, 0.06, 0.07]];
+  // Colea de la aleta del pecho hacia atrás.
+  const shape = new Shape(([, , z]) => Math.min(1, Math.max(0, (0.04 - z) / 0.58)));
+  shape.loft([
+    { y: 0, z: 0.4, w: 0.036, h: 0.024 }, { y: 0.004, z: 0.27, w: 0.062, h: 0.048 }, { y: 0.004, z: 0.08, w: 0.07, h: 0.058 },
+    { y: 0.004, z: -0.12, w: 0.047, h: 0.042 }, { y: 0.006, z: -0.32, w: 0.018, h: 0.018 },
+  ], 7, [0, 0.004, 0.465], [0, 0.012, -0.47], (_, up) => (up > 0.4 ? back : up > -0.5 ? side : belly));
+  // Dorsales, y la cola: el lóbulo de arriba, más largo.
+  shape.face(back, [0, 0.055, 0.06], [0, 0.045, -0.09], [0, 0.125, -0.07]).face(tip, [0, 0.09, 0], [0, 0.085, -0.082], [0, 0.155, -0.1]);
+  shape.face(back, [0, 0.03, -0.24], [0, 0.025, -0.3], [0, 0.06, -0.31]);
+  shape.face(back, [0, 0.03, -0.37], [0, 0, -0.42], [0.016, 0.14, -0.585]).face(tip, [0, 0.02, -0.45], [0.012, 0.1, -0.5], [0.03, 0.14, -0.59]).face(tip, [0, 0.01, -0.38], [0, 0, -0.44], [0, -0.07, -0.49]);
+  // Aletas del pecho, con la punta negra, y las de detrás.
+  shape.pair(side, [0.055, -0.015, 0.16], [0.16, -0.026, 0.035], [0.055, -0.012, 0.03]).pair(tip, [0.16, -0.026, 0.035], [0.215, -0.034, -0.045], [0.115, -0.02, 0.032]);
+  shape.pair(side, [0.038, -0.012, -0.13], [0.095, -0.022, -0.235], [0.03, -0.01, -0.2]);
+  shape.pair(dark, [0.045, 0.018, 0.375], [0.051, 0.014, 0.35], [0.044, 0.026, 0.355]);
+  return loose(shape);
 })();
 const SHARKS: Kind = {
-  name: 'sharks', least: 0.25, fewest: 1, members: 2, groups: 9, spacing: 15, roam: [1.6, 3.2], speed: 0.55, spread: 0.9, size: 1.5, leave: -0.3,
-  bodies: [SHARK.body], triangles: SHARK.triangles,
+  name: 'sharks', solid: true, least: 0.25, fewest: 1, members: 2, groups: 9, spacing: 15, roam: [1.6, 3.2], speed: 0.55, spread: 0.9, size: 1.5, leave: -0.3,
+  bodies: [SHARK], triangles: inOrder(SHARK),
 };
 /** Aguilucho: alas anchas con dedos en la punta, obispillo blanco y cola larga. */
 const HARRIER = (() => {
-  const [brown, light, dark, rump]: Rgb[] = [[0.36, 0.24, 0.15], [0.62, 0.47, 0.32], [0.16, 0.11, 0.08], [0.93, 0.9, 0.84]];
-  return winged(
-    [[0, 0, 0.24, dark, 0], [0, 0.04, 0.13, light, 0], [0, 0.045, -0.02, brown, 0], [0, 0.02, -0.15, rump, 0], [0, 0.005, -0.4, light, 0]],
-    [
-      [0.04, 0, 0.14, light, 0], [0.05, 0, 0, brown, 0], [0.03, 0, -0.15, rump, 0], [0.07, 0, -0.38, dark, 0],
-      [0.04, 0.015, 0.1, brown, 0], [0.04, 0.01, -0.09, light, 0], [0.26, 0.05, 0.14, brown, 0.35], [0.26, 0.035, -0.09, light, 0.35],
-      [0.55, 0.07, 0.07, dark, 0.9], [0.57, 0.065, -0.01, dark, 1], [0.52, 0.06, -0.08, dark, 0.9], [0.45, 0.05, 0.01, brown, 0.7],
-    ],
-    [0, 1, 5, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 4, 8, 3, 8, 7, 9, 11, 12, 9, 12, 10, 11, 13, 16, 11, 16, 12, 16, 14, 12, 12, 14, 15],
-  );
+  const [brown, light, dark, rump, bill]: Rgb[] = [[0.38, 0.26, 0.16], [0.64, 0.49, 0.33], [0.17, 0.12, 0.09], [0.93, 0.9, 0.84], [0.85, 0.68, 0.2]];
+  const shape = new Shape(flapping(0.04, 0.56));
+  shape.loft([
+    { y: 0.014, z: 0.175, w: 0.03, h: 0.028 }, { y: 0.01, z: 0.08, w: 0.05, h: 0.042 }, { y: 0.01, z: -0.06, w: 0.042, h: 0.034 },
+  ], 6, [0, 0.014, 0.212], [0, 0.006, -0.2], (part, up) => (part === 3 ? rump : part < 2 && up < 0.3 ? light : brown));
+  shape.pair(bill, [0, 0.022, 0.2], [0.009, 0.01, 0.2], [0, -0.004, 0.236]);
+  wings(shape, [[0.04, 0.02, 0.11, -0.085], [0.16, 0.04, 0.135, -0.095], [0.3, 0.055, 0.135, -0.085], [0.43, 0.062, 0.1, -0.06]], (part, front) => (front ? brown : part === 2 ? dark : light));
+  // Los dedos: cuatro plumas largas separadas.
+  for (const [k, [x, z]] of ([[0.55, 0.095], [0.585, 0.035], [0.57, -0.03], [0.52, -0.085]] as const).entries()) {
+    shape.pair(dark, [0.43, 0.064, 0.1 - 0.04 * k], [0.43, 0.062, 0.06 - 0.04 * k], [x, 0.075, z]);
+  }
+  // Cola larga, con una banda.
+  shape.pair(light, [0, 0.016, -0.13], [0.026, 0.01, -0.13], [0.058, 0.006, -0.36]).pair(light, [0, 0.016, -0.13], [0.058, 0.006, -0.36], [0, 0.01, -0.37]);
+  shape.pair(dark, [0, 0.01, -0.37], [0.058, 0.006, -0.36], [0.03, 0.006, -0.415]);
+  return loose(shape);
 })();
 const RAPTORS: Kind = {
   ...BIRDS, name: 'raptors', least: 0.3, fewest: 1, members: 2, groups: 4, spacing: 36, roam: [4, 8], speed: 0.9, spread: 2.2, size: 1.15, leave: 7,
   // Planean en círculos y casi no baten.
-  wing: { rate: 6, lift: 0.14, glide: 0.97 }, bodies: [HARRIER.body], triangles: HARRIER.triangles,
+  wing: { rate: 6, lift: 0.14, glide: 0.97 }, bodies: [HARRIER], triangles: inOrder(HARRIER),
 };
 /** Vuelan más altas que las demás. */
 const SOARING = 1.4;
@@ -261,7 +295,9 @@ class Herd {
       needAlphaBlending: true,
     });
     material.backFaceCulling = false;
-    material.disableDepthWrite = true;
+    // Los cuerpos con volumen se tapan a sí mismos; los peces son casi planos y no lo necesitan.
+    if (kind.solid) material.forceDepthWrite = true;
+    else material.disableDepthWrite = true;
     material.onBindObservable.add(() => {
       material.getEffect()
         .setFloatArray4('groups', this.spots)
@@ -428,3 +464,6 @@ export function settleGroups(
   }
   return groups;
 }
+
+/** Triángulos de cada animal que vuela o nada. */
+export const TRIANGLES = Object.fromEntries([BIRDS, SEABIRDS, BATS, RAPTORS, SHARKS, FISH, FRY].map((kind) => [kind.name, kind.triangles.length / 3]));
