@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Biome } from '../src/gen/biomes';
 import { FLOOD_YEARLY } from '../src/gen/seasons';
-import { Ecosystem, fireSurvival, ECO_SCALE, VERY_DRY, type LifeState, type Year } from '../src/gen/ecosystem';
+import { Ecosystem, fireSurvival, lifeFields, ECO_SCALE, VERY_DRY, type LifeState, type Year } from '../src/gen/ecosystem';
 import { explain, muddiness, murkiness, residents, streamLeft, wildlife } from '../src/gen/explain';
 import { generateIsland } from '../src/gen/island';
 import { hashSeed } from '../src/gen/random';
@@ -800,5 +800,22 @@ describe('cadena trófica', () => {
     }
     expect(raptors).toBeGreaterThan(0.85);
     expect(sharks).toBeGreaterThan(0.85);
+  });
+});
+
+describe('campos del estado', () => {
+  it('state() devuelve todos los campos declarados, copiados', () => {
+    const eco = Ecosystem.of(generateIsland(hashSeed('sevilla'), SIZE))();
+    const declared = lifeFields(eco.size);
+    const [state, again] = [eco.state(), eco.state()];
+    expect(Object.keys(state)).toEqual(Object.keys(declared));
+    for (const name of Object.keys(declared) as (keyof LifeState)[]) {
+      // El agua y el barro de los ríos van por celda de la malla base; el resto, del ecosistema.
+      const side = name === 'stream' || name === 'silt' ? SIZE : eco.size;
+      expect(state[name], name).toHaveLength(side * side);
+      expect(state[name], name).toEqual(eco[name]);
+      expect(state[name].buffer, name).not.toBe(eco[name].buffer);
+      expect(state[name].buffer, name).not.toBe(again[name].buffer);
+    }
   });
 });

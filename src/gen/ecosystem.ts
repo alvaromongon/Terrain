@@ -70,63 +70,73 @@ export interface Year {
   coral: number;
 }
 
-/** Lo que se cuenta fuera del simulador, por celda del ecosistema salvo que se diga otra cosa. */
-export interface LifeState {
-  forest: Float32Array<ArrayBuffer>;
-  grass: Float32Array<ArrayBuffer>;
-  /** Profundidad del suelo: 1 es un metro. */
-  soil: Float32Array<ArrayBuffer>;
-  /** Mantillo: hojarasca y materia orgánica que alimentan a las plantas y hacen de esponja. */
-  humus: Float32Array<ArrayBuffer>;
-  /** Agua en la estación seca, por celda de la malla base. */
-  stream: Float32Array<ArrayBuffer>;
-  /** Barro que arrastra el agua, por celda de la malla base. */
-  silt: Float32Array<ArrayBuffer>;
-  /** Barro en el mar. */
-  mud: Float32Array<ArrayBuffer>;
-  /** Coral vivo, de 0 a 1; donde nunca lo hubo, 1. */
-  coral: Float32Array<ArrayBuffer>;
-  /** 1 recién quemado; se borra en unos pocos años. */
-  scorch: Float32Array<ArrayBuffer>;
-  /** Ceniza que abona la tierra. */
-  ash: Float32Array<ArrayBuffer>;
-  /** Limo fértil de la última crecida excepcional, de 0 a 1. */
-  loam: Float32Array<ArrayBuffer>;
-  /** Parte de los árboles que ha partido un ciclón, mientras rebrotan; en el arrecife, coral que ha roto. */
-  broken: Float32Array<ArrayBuffer>;
-  /** Parte del coral que blanqueó el agua caliente, mientras vuelve. */
-  bleached: Float32Array<ArrayBuffer>;
-  /** Parte de la celda que se deslizó; se borra en unos años. */
-  scar: Float32Array<ArrayBuffer>;
-  /** Aves del bosque, de 0 a 1. */
-  birds: Float32Array<ArrayBuffer>;
-  /** Semillas que traen, de 0 a 1. */
-  sown: Float32Array<ArrayBuffer>;
-  /** Parte del bosque que son árboles de selva vieja; el resto son pioneros. */
-  elders: Float32Array<ArrayBuffer>;
-  /** Murciélagos de la fruta, de 0 a 1. */
-  bats: Float32Array<ArrayBuffer>;
-  /** Semillas que traen ellos, de 0 a 1. */
-  carried: Float32Array<ArrayBuffer>;
-  /** Aves marinas que anidan en la costa, de 0 a 1. */
-  seabirds: Float32Array<ArrayBuffer>;
-  /** Abono que dejan, en tierra y en el mar, de 0 a 1. */
-  guano: Float32Array<ArrayBuffer>;
-  /** Manglar que hay, de 0 a 1; donde nunca lo hubo, 0. */
-  mangrove: Float32Array<ArrayBuffer>;
-  /** Lo que aporta el manglar cercano a la cría de peces, de 0 a 1. */
-  nursery: Float32Array<ArrayBuffer>;
-  /** Cangrejos de tierra, de 0 a 1. */
-  crabs: Float32Array<ArrayBuffer>;
-  /** Peces del arrecife, de 0 a 1; fuera de él, 0. */
-  fish: Float32Array<ArrayBuffer>;
-  /** Algas que tapan el coral muerto, de 0 a 1. */
-  algae: Float32Array<ArrayBuffer>;
-  /** Tiburones, meros y jureles: los depredadores del arrecife, de 0 a 1. */
-  sharks: Float32Array<ArrayBuffer>;
-  /** Rapaces, de 0 a 1. */
-  raptors: Float32Array<ArrayBuffer>;
+/**
+ * Lo que se cuenta fuera del simulador: cada campo se declara solo aquí, y de aquí salen el tipo, su
+ * creación y la copia. Van por celda del ecosistema (`eco`), de una malla de `size` de lado, o por celda
+ * de la malla base (`base`).
+ */
+export function lifeFields(size: number) {
+  const eco = () => new Float32Array(size * size);
+  const base = () => new Float32Array((size * ECO_SCALE) ** 2);
+  return {
+    forest: eco(),
+    grass: eco(),
+    /** Profundidad del suelo: 1 es un metro. */
+    soil: eco(),
+    /** Mantillo: hojarasca y materia orgánica que alimentan a las plantas y hacen de esponja. */
+    humus: eco(),
+    /** Agua que lleva cada celda de la malla base en la estación seca, con todo lo que le llega de arriba. */
+    stream: base(),
+    /** Barro: suelo que arrastra el agua que pasa por cada celda de la malla base. */
+    silt: base(),
+    /** Barro en el mar. */
+    mud: eco(),
+    /** Coral vivo, de 0 a 1; donde nunca lo hubo, 1. */
+    coral: eco().fill(1),
+    /** 1 recién quemado; se borra en unos pocos años. */
+    scorch: eco(),
+    /** Ceniza de lo quemado: abona unos pocos años y se la llevan la lluvia y las plantas. */
+    ash: eco(),
+    /** Limo fértil de la última crecida excepcional, de 0 a 1: abona mientras dura. */
+    loam: eco(),
+    /** Parte de los árboles que ha partido un ciclón, mientras rebrotan; en el arrecife, coral que ha roto. */
+    broken: eco(),
+    /** Parte del coral que blanqueó el agua caliente, mientras vuelve. */
+    bleached: eco(),
+    /** Parte de la celda que se deslizó; se borra en unos años. */
+    scar: eco(),
+    /** Aves del bosque, de 0 a 1. */
+    birds: eco(),
+    /** Semillas que traen, de 0 a 1. */
+    sown: eco(),
+    /** Parte del bosque que son árboles de selva vieja; el resto son pioneros. */
+    elders: eco(),
+    /** Murciélagos de la fruta, de 0 a 1. */
+    bats: eco(),
+    /** Semillas que traen ellos, de 0 a 1. */
+    carried: eco(),
+    /** Aves marinas que anidan en la costa, de 0 a 1. */
+    seabirds: eco(),
+    /** Abono que dejan, en tierra y en el mar, de 0 a 1. */
+    guano: eco(),
+    /** Manglar que hay, de 0 a 1; donde nunca lo hubo, 0. */
+    mangrove: eco(),
+    /** Lo que aporta el manglar cercano a la cría de peces, de 0 a 1. */
+    nursery: eco(),
+    /** Cangrejos de tierra, de 0 a 1. */
+    crabs: eco(),
+    /** Peces del arrecife, de 0 a 1; fuera de él, 0. */
+    fish: eco(),
+    /** Algas que tapan el coral muerto, de 0 a 1. */
+    algae: eco(),
+    /** Tiburones, meros y jureles: los depredadores del arrecife, de 0 a 1. */
+    sharks: eco(),
+    /** Rapaces, de 0 a 1. */
+    raptors: eco(),
+  };
 }
+
+export type LifeState = ReturnType<typeof lifeFields>;
 
 /** Temporales que se piden a mano. */
 export interface Asked {
@@ -188,6 +198,9 @@ const MAX_UNDO = 12;
 const BARREN: ReadonlySet<number> = new Set([Biome.Ocean, Biome.Beach, Biome.Snow, Biome.Lava]);
 const ramp = (from: number, to: number, v: number) => Math.min(1, Math.max(0, (v - from) / (to - from)));
 
+/** Los campos del estado son propiedades de la clase, declaradas en `lifeFields`. */
+export interface Ecosystem extends Readonly<LifeState> {}
+
 /**
  * El ecosistema de la isla, año a año. Pocas piezas que se influyen:
  *
@@ -229,19 +242,6 @@ export class Ecosystem {
   /** Lado de la malla, en celdas. */
   readonly size: number;
   year = 0;
-  /** Por celda, de 0 a 1. */
-  readonly soil: Float32Array;
-  readonly humus: Float32Array;
-  readonly broken: Float32Array;
-  readonly scar: Float32Array;
-  readonly elders: Float32Array;
-  readonly bats: Float32Array;
-  readonly carried: Float32Array;
-  readonly seabirds: Float32Array;
-  readonly guano: Float32Array;
-  readonly mangrove: Float32Array;
-  readonly nursery: Float32Array;
-  readonly crabs: Float32Array;
   /** Celdas de manglar. */
   private readonly tidal: Int32Array;
   /** Manglar denso alrededor, que frena el barro que pasa. */
@@ -250,22 +250,7 @@ export class Ecosystem {
   private readonly shore: Float32Array;
   /** Lo buena que es la costa para anidar. */
   private readonly ledge: Float32Array;
-  readonly bleached: Float32Array;
   private nino = 0;
-  readonly forest: Float32Array;
-  readonly grass: Float32Array;
-  /** Agua que lleva cada celda de la malla base en la estación seca, con todo lo que le llega de arriba. */
-  readonly stream: Float32Array;
-  /** Suelo que arrastra el agua que pasa por cada celda de la malla base. */
-  readonly silt: Float32Array;
-  readonly mud: Float32Array;
-  readonly coral: Float32Array;
-  readonly birds: Float32Array;
-  readonly sown: Float32Array;
-  readonly fish: Float32Array;
-  readonly algae: Float32Array;
-  readonly sharks: Float32Array;
-  readonly raptors: Float32Array;
   /** Presas que hay alrededor en una isla sana, y depredadores que caben con ellas. */
   private readonly pantry: Record<'sharks' | 'raptors', { usual: Float32Array; room: Float32Array }>;
   private readonly prey: Float32Array;
@@ -276,15 +261,10 @@ export class Ecosystem {
   /** Suelo arrastrado este año en cada celda. */
   private readonly washed: Float32Array;
   private readonly undoable: Float32Array[][] = [];
-  /** Ceniza de lo quemado: abona unos pocos años y se la llevan la lluvia y las plantas. */
-  readonly ash: Float32Array;
   /** Hierba y ramas secas acumuladas, de 0 a 1: lo que arde. Un fuego lo gasta y tarda décadas en juntarse otra vez. */
   private readonly fuel: Float32Array;
   /** Suelo arrancado que sigue en barrancos y cauces: tarda años en salir al mar. */
   private readonly loose: Float32Array;
-  readonly scorch: Float32Array;
-  /** Limo de la última crecida excepcional: abona mientras dura. */
-  readonly loam: Float32Array;
   /** Mientras la isla se asienta no hay crecidas excepcionales: falsearían lo que es normal. */
   private settled = false;
   /** Celdas donde puede vivir algo, para no recorrer el mar. */
@@ -324,37 +304,13 @@ export class Ecosystem {
     const n = island.size;
     const m = (this.size = n / ECO_SCALE);
     this.seed = island.seed + 301;
+    Object.assign(this, lifeFields(m));
     const field = () => new Float32Array(m * m);
-    this.soil = field();
-    this.humus = field();
-    this.broken = field();
-    this.scar = field();
-    this.bleached = field();
-    this.elders = field();
-    this.bats = field();
-    this.carried = field();
-    this.seabirds = field();
-    this.guano = field();
-    this.mangrove = field();
-    this.nursery = field();
-    this.crabs = field();
     this.fringe = field();
     this.shore = field();
     this.ledge = field();
     this.uphill = { x: field(), y: field() };
     this.roots = field();
-    this.forest = field();
-    this.grass = field();
-    this.stream = new Float32Array(n * n);
-    this.silt = new Float32Array(n * n);
-    this.mud = field();
-    this.coral = field().fill(1);
-    this.birds = field();
-    this.sown = field();
-    this.fish = field();
-    this.algae = field();
-    this.sharks = field();
-    this.raptors = field();
     this.pantry = { sharks: { usual: field(), room: field() }, raptors: { usual: field(), room: field() } };
     this.prey = field();
     this.normal = { stream: new Float32Array(n * n), silt: new Float32Array(n * n), mud: field() };
@@ -362,16 +318,13 @@ export class Ecosystem {
     this.washed = field();
     this.loose = field();
     this.fuel = field();
-    this.ash = field();
     this.swell = field();
-    this.scorch = field();
     this.rain = field();
     this.slope = field();
     this.warmth = field();
     this.rich = field();
     this.valley = field();
     this.torrent = field();
-    this.loam = field();
     this.damp = field();
     this.moisture = field();
     this.seeds = field();
@@ -525,13 +478,10 @@ export class Ecosystem {
 
   /** Copia del estado, para enseñarlo o compararlo. */
   state(): LifeState {
-    const { forest, grass, soil, scorch, ash, stream, silt, mud, coral, birds, sown, fish, loam, humus, broken, scar, bleached, elders, bats, carried, seabirds, guano, mangrove, nursery, crabs, algae, sharks, raptors } = this;
-    return {
-      forest: forest.slice(), grass: grass.slice(), soil: soil.slice(), scorch: scorch.slice(), ash: ash.slice(),
-      stream: stream.slice(), silt: silt.slice(), mud: mud.slice(), coral: coral.slice(),
-      birds: birds.slice(), sown: sown.slice(), fish: fish.slice(), loam: loam.slice(), humus: humus.slice(), broken: broken.slice(), scar: scar.slice(), bleached: bleached.slice(), elders: elders.slice(), bats: bats.slice(), carried: carried.slice(), seabirds: seabirds.slice(), guano: guano.slice(), mangrove: mangrove.slice(), nursery: nursery.slice(), crabs: crabs.slice(),
-      algae: algae.slice(), sharks: sharks.slice(), raptors: raptors.slice(),
-    } as LifeState;
+    // Campos vacíos, solo por sus nombres: cada uno se sustituye por la copia del de la isla.
+    const copy = lifeFields(0);
+    copyFields(this, copy);
+    return copy;
   }
 
   /** Tala o quema un círculo; `x`, `y` y `radius` en celdas de la malla base. */
@@ -612,7 +562,6 @@ export class Ecosystem {
     }
   }
 
-  /** Reparte la lluvia: lo que se infiltra, lo que escurre y el suelo que se lleva. */
   /** Fuerza del ciclón de este año, o 0. Casi todos son de los menos fuertes. */
   private cyclone(asked = false): number {
     const { year, seed } = this;
@@ -671,6 +620,7 @@ export class Ecosystem {
     return slid;
   }
 
+  /** Reparte la lluvia: lo que se infiltra, lo que escurre y el suelo que se lleva. */
   private flowWater(year: number): void {
     const { rain, soil, humus, forest, grass, slope, damp, moisture, aquifer, washed } = this;
     for (const i of this.land) {
@@ -930,6 +880,11 @@ export class Ecosystem {
       soil[i] += NEW_SOIL * (1 + 2 * forest[i] + rich[i]) * (1 - depth);
     }
   }
+}
+
+/** Copia cada campo de `from` en el del mismo nombre de `into`. */
+function copyFields<K extends string>(from: Readonly<Record<NoInfer<K>, Float32Array>>, into: Record<K, Float32Array<ArrayBuffer>>): void {
+  for (const name in into) into[name] = from[name].slice();
 }
 
 /** Media de cada celda con las que tiene a `r` o menos, por filas y por columnas. */
