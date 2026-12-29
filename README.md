@@ -19,6 +19,8 @@ npm run dev
 | `npm test` | Tests del generador |
 | `npm run build` | Comprueba tipos y genera el sitio estático en `dist/` |
 
+La **huella** es un resumen guardado en `tests/fingerprints/` de los valores exactos de tres islas y de su historia: `npm test` falla, diciendo qué semilla, momento y campo, si cambia cualquiera de ellos. Solo es legítimo actualizarla (`npm test -- -u`) cuando el cambio de la isla es intencionado, y diciéndolo en el PR.
+
 **Controles:** arrastrar o WASD para moverse, rueda o pellizco para acercarse a lo que señala el cursor, botón derecho (o mayúsculas y arrastrar) para girar e inclinar alrededor de ese punto, doble clic para ir a un sitio, brújula para volver al norte y clic para consultar el terreno. Q/E también giran. Con los dedos: uno desplaza; dos acercan, giran o, deslizando ambos en vertical, inclinan la vista.
 
 **Prueba de carga:** con `?carga` en la dirección se mide cuánto aguanta el equipo con hasta 20.000 personas y 4.000 casas de mentira, en un poblado, con la isla entera y en la selva de cerca, y lo que cuesta cada capa: suelo, plantas, mar, nubes y cielo (`src/scene/loadTest.ts`). No envía nada: el resultado se copia a mano.
