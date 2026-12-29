@@ -1,6 +1,21 @@
 # Terrain
 
-Generador de islas en el navegador, base de un juego de estrategia. Qué es, cómo se ejecuta y cómo funciona por dentro: [README](README.md). Hacia dónde va: [docs/vision.md](docs/vision.md).
+Generador de islas en el navegador, base de un juego de estrategia.
+
+## Documentación
+
+Lee lo que toque antes de empezar y actualízalo en el mismo PR que el cambio. Un documento nuevo va en `docs/` y se apunta aquí.
+
+| Documento | Cuándo leerlo |
+|---|---|
+| [README.md](README.md) | Qué es, cómo se ejecuta y cómo funciona por dentro cada parte |
+| [docs/vision.md](docs/vision.md) | Hacia dónde va el juego, qué está decidido y qué es solo una idea |
+| [docs/detalle-cercano.md](docs/detalle-cercano.md) | Seguir con los troncos y animales de cerca: qué está hecho, qué falta y su tope |
+| [docs/rendimiento/README.md](docs/rendimiento/README.md) | Antes de optimizar o de añadir algo que se dibuje mucho: límites, conclusiones, lo descartado y cómo medir |
+| [docs/rendimiento/mediciones.md](docs/rendimiento/mediciones.md) | Datos en crudo de cada medida, para comparar con una nueva |
+| [docs/agents/workflow.md](docs/agents/workflow.md) | Trabajar con issues, PR y revisiones |
+
+La fidelidad del ecosistema, con sus fuentes, está en la issue [La isla viva](https://github.com/alvaromongon/Terrain/issues/16).
 
 ## Antes de dar un cambio por terminado
 
