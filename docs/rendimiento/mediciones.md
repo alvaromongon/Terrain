@@ -4,9 +4,49 @@ Datos en crudo, de la más reciente a la más antigua. Qué significan: [README.
 
 Cada celda es **ms por fotograma (de ellos, los de mover a la gente)**. Casas: una por cada cinco personas.
 
+## 2026-12-29 · Con el detalle de cerca en todas las especies (PR 47), en equipos reales
+
+Commit `dcb9b00`. Una pasada por equipo. Se compara con «Con los PR 44 y 45».
+
+### Mac: M3 Pro, 3024×1724 px, ANGLE Metal
+
+120 FPS en todo; el peor 5 %, entre 110 y 118.
+
+| Personas | Poblado | Isla entera | Selva de cerca |
+|---|---|---|---|
+| 0 | 6,4 (0) | 7,5 (0) | 5,7 (0) |
+| 1.000 | 6,5 (0,1) | 7,7 (0,1) | 5,8 (0,1) |
+| 5.000 | 7,1 (0,4) | 8,4 (0,4) | 6,4 (0,4) |
+| 20.000 | 9,5 (1,6) | 10,9 (1,6) | 8,8 (1,6) |
+| Triángulos sin gente | 481.000 | 405.000 | 655.000 |
+
+### Móvil: Adreno 740, 720×1178 px
+
+60 FPS en todo; el peor 5 %, entre 56 y 60.
+
+| Personas | Poblado | Isla entera | Selva de cerca |
+|---|---|---|---|
+| 0 | 20,5 (0) | 23,8 (0) | 17,1 (0) |
+| 1.000 | 21,8 (0,7) | 23,7 (0,7) | 17,3 (0,6) |
+| 5.000 | 25,1 (3,2) | 22,9 (2,6) | 21,8 (3,1) |
+| 20.000 | 28,5 (11,2) | 30,5 (11,1) | 28,9 (11,3) |
+| Triángulos sin gente | 308.000 | 348.000 | 450.000 |
+
+### Lo que se ahorra al apagar cada capa, en ms
+
+| Capa | Mac, isla entera | Mac, selva | Móvil, isla entera | Móvil, selva |
+|---|---|---|---|---|
+| Total | 8 | 6 | 28,6 | 18,4 |
+| Suelo | 1,4 | −0,1 | 5,7 | 1 |
+| Plantas | 1,3 | 1,3 | 8,9 | 6,9 |
+| Mar | 1,3 | 0 | 1,7 | 0 |
+| Nubes | 0,1 | 0 | −0,4 | −0,5 |
+| Cielo | 0,2 | 0,1 | −2,6 | 0,2 |
+| Lo demás | 0,1 | 0,1 | 0,2 | 0,7 |
+
 ## 2026-12-29 · Detalle de cerca en todas las especies, sin tarjeta gráfica
 
-Triángulos en las seis panorámicas bajas (`tres` y `sevilla`), una pasada. «Antes» es el commit `124a2d1`. El tiempo en un equipo real está sin medir.
+Triángulos en las seis panorámicas bajas (`tres` y `sevilla`), una pasada. «Antes» es el commit `124a2d1`.
 
 | | Antes | Con palmera, helecho y pandano | Con todos los árboles | Con los animales |
 |---|---|---|---|---|
