@@ -2,7 +2,7 @@ import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import { describe, expect, it } from 'vitest';
-import { CRAB } from '../src/scene/critters';
+import { CRAB, PIGEON, ROOSTING_BAT } from '../src/scene/critters';
 import { FAR } from '../src/scene/foliageMaterial';
 import { acacia, broadleaf, conifer, crown, emergent, FEW_FRONDS, fern, fig, mangrove, palm, pandanus, rata } from '../src/scene/vegetation';
 
@@ -98,8 +98,8 @@ describe('detalle de cerca', () => {
     expect(pandanus(scene, FEW_FRONDS).getTotalIndices() / 3).toBeLessThanOrEqual(130);
   });
 
-  it('el cangrejo tiene entre 100 y 150 triángulos', () => {
-    const triangles = CRAB.positions.length / 9;
+  it.each([['cangrejo', CRAB], ['paloma posada', PIGEON], ['murciélago colgado', ROOSTING_BAT]])('%s: entre 100 y 150 triángulos', (_, body) => {
+    const triangles = body.positions.length / 9;
     expect(triangles).toBeGreaterThanOrEqual(100);
     expect(triangles).toBeLessThanOrEqual(150);
   });

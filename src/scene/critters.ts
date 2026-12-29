@@ -9,11 +9,10 @@ import { riverDistance } from '../gen/hydrology';
 import { Biome } from '../gen/biomes';
 import { Tree, TREE_STRIDE, type Island } from '../gen/island';
 import { createRng, hash2 } from '../gen/random';
+import { Shape, type Body, type Point, type Rgb } from './bodies';
 import { DetailedGround } from './chunks';
 import type { LifeMap } from './lifeMap';
 import { toWorldX, toWorldZ, WORLD } from './space';
-
-type Rgb = readonly [number, number, number];
 
 /** Sitio donde vive un animal pequeño. */
 export interface Site {
@@ -38,12 +37,6 @@ interface Pose {
   z: number;
   turn: number;
   moving: boolean;
-}
-
-/** Triángulos sueltos con su color y cuánto se mueve cada vértice al andar. */
-interface Body {
-  positions: number[];
-  colors: number[];
 }
 
 Effect.ShadersStore.critterVertexShader = `
@@ -334,24 +327,6 @@ export class Critters {
   }
 }
 
-type Point = readonly [number, number, number];
-class Shape implements Body {
-  readonly positions: number[] = [];
-  readonly colors: number[] = [];
-
-  /** Cada cara recibe más luz cuanto más mira al cielo. */
-  face(color: Rgb, a: Point, b: Point, c: Point, move = 0): this {
-    const [ux, uy, uz, vx, vy, vz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2], c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    const normal = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
-    const light = 0.62 + 0.42 * (Math.abs(normal[1]) / (Math.hypot(...normal) || 1));
-    for (const p of [a, b, c]) {
-      this.positions.push(...p);
-      this.colors.push(color[0] * light, color[1] * light, color[2] * light, move);
-    }
-    return this;
-  }
-}
-
 /** Mide unos 2,5 de ancho; mira hacia +z y lleva las pinzas delante. */
 export const CRAB: Body = (() => {
   const shape = new Shape();
@@ -399,41 +374,44 @@ export const CRAB: Body = (() => {
 })();
 
 /** Paloma posada, con las alas plegadas y los pies en el origen. */
-const PIGEON: Body = (() => {
+export const PIGEON: Body = (() => {
   const shape = new Shape();
-  const [breast, wing, head, beak]: Rgb[] = [[0.9, 0.87, 0.84], [0.34, 0.42, 0.46], [0.84, 0.86, 0.86], [0.75, 0.25, 0.18]];
-  const [chest, tail, back, belly, crown]: Point[] = [[0, 0.2, 0.15], [0, 0.09, -0.3], [0, 0.23, -0.02], [0, 0.02, 0.03], [0, 0.37, 0.12]];
-  for (const side of [-1, 1]) {
-    const flank: Point = [side * 0.095, 0.13, 0];
-    shape.face(breast, chest, flank, belly).face(breast, chest, flank, back);
-    shape.face(breast, belly, flank, tail);
-    // El ala cubre el costado y llega hasta la cola.
-    shape.face(wing, [0, 0.235, 0], [side * 0.11, 0.15, 0.05], [side * 0.03, 0.12, -0.27]);
-    shape.face(wing, [side * 0.11, 0.15, 0.05], [side * 0.1, 0.08, -0.06], [side * 0.03, 0.12, -0.27]);
-    const cheek: Point = [side * 0.05, 0.32, 0.12];
-    shape.face(head, chest, cheek, back).face(head, cheek, crown, [0, 0.31, 0.06]).face(head, cheek, crown, [0, 0.32, 0.18]).face(head, cheek, chest, [0, 0.32, 0.18]);
-    shape.face(beak, [side * 0.015, 0.32, 0.17], [0, 0.335, 0.17], [0, 0.31, 0.24]);
-  }
-  return shape.face(wing, [-0.05, 0.12, -0.2], [0.05, 0.12, -0.2], [0, 0.07, -0.42]);
+  const [breast, back, wing, dark, head, beak, eye]: Rgb[] = [
+    [0.9, 0.87, 0.84], [0.5, 0.57, 0.6], [0.36, 0.45, 0.49], [0.18, 0.23, 0.27], [0.84, 0.86, 0.86], [0.75, 0.25, 0.18], [0.06, 0.04, 0.04],
+  ];
+  // Del pecho a la rabadilla, y el cuello hasta la cabeza.
+  shape.loft([
+    { y: 0.33, z: 0.165, w: 0.038, h: 0.036, lean: 0.35 }, { y: 0.335, z: 0.115, w: 0.045, h: 0.044, lean: 0.8 }, { y: 0.27, z: 0.1, w: 0.047, h: 0.055, lean: 1.1 },
+    { y: 0.2, z: 0.075, w: 0.083, h: 0.085, lean: 0.7 }, { y: 0.15, z: 0, w: 0.092, h: 0.085, lean: 0.45 }, { y: 0.12, z: -0.08, w: 0.07, h: 0.055, lean: 0.3 },
+  ], 7, [0, 0.33, 0.19], [0, 0.11, -0.2], (part, up) => (part < 3 ? head : up > 0.35 ? back : breast));
+  shape.pair(beak, [0, 0.338, 0.18], [0.013, 0.325, 0.18], [0, 0.312, 0.24]).pair(eye, [0.043, 0.355, 0.14], [0.043, 0.337, 0.155], [0.047, 0.337, 0.132]);
+  // El ala cubre el costado: hombro, coberteras y las plumas largas, que se cruzan sobre la cola.
+  const [shoulder, ridge, low, elbow, tip]: Point[] = [[0.075, 0.225, 0.09], [0.045, 0.235, -0.01], [0.108, 0.14, 0.05], [0.098, 0.1, -0.07], [0.012, 0.125, -0.31]];
+  const middle: Point = [0.1, 0.185, -0.04];
+  shape.pair(wing, shoulder, ridge, middle).pair(wing, shoulder, low, middle).pair(wing, low, elbow, middle);
+  shape.pair(dark, ridge, middle, tip).pair(dark, middle, elbow, tip);
+  // Cola en abanico y patas rojas con tres dedos.
+  shape.pair(dark, [0, 0.12, -0.17], [0.04, 0.105, -0.17], [0.05, 0.065, -0.41]).pair(wing, [0, 0.12, -0.17], [0.05, 0.065, -0.41], [0, 0.07, -0.43]);
+  shape.pair(beak, [0.03, 0.09, 0.03], [0.045, 0.09, 0.02], [0.038, 0, 0.03]);
+  for (const toe of [-0.02, 0, 0.02]) shape.pair(beak, [0.032, 0.004, 0.03], [0.044, 0.004, 0.03], [0.038 + toe, 0, 0.075]);
+  return shape;
 })();
 
 /** Murciélago colgado de las patas, que están en el origen: envuelto en las alas y con la cabeza abajo. */
-const ROOSTING_BAT: Body = (() => {
+export const ROOSTING_BAT: Body = (() => {
   const shape = new Shape();
-  const [wing, fold, gold, fur]: Rgb[] = [[0.3, 0.22, 0.2], [0.52, 0.39, 0.32], [1, 0.68, 0.28], [0.42, 0.31, 0.22]];
-  const [front, rear, neck, nose]: Point[] = [[0, -0.2, 0.1], [0, -0.18, -0.08], [0, -0.33, 0.04], [0, -0.44, 0.13]];
-  for (const side of [-1, 1]) {
-    const flank: Point = [side * 0.1, -0.19, 0];
-    const throat: Point = [side * 0.055, -0.34, 0.02];
-    // Patas.
-    shape.face(fur, [side * 0.012, 0, 0], [side * 0.03, 0, 0], [side * 0.025, -0.08, 0]);
-    // Alas plegadas por delante, con el borde a la vista.
-    shape.face(wing, [0, -0.05, 0], flank, front).face(wing, [0, -0.05, 0], flank, rear);
-    shape.face(fold, flank, front, throat).face(wing, flank, rear, throat).face(wing, front, throat, neck);
-    // Cuello dorado, cabeza y orejas.
-    shape.face(gold, throat, neck, [0, -0.39, 0.09]).face(gold, throat, [0, -0.33, -0.05], [0, -0.41, 0.02]).face(gold, throat, [0, -0.41, 0.02], [0, -0.39, 0.09]);
-    shape.face(fur, [side * 0.04, -0.38, 0.05], [0, -0.38, 0.1], nose).face(fur, [side * 0.04, -0.38, 0.05], [0, -0.43, 0.04], nose);
-    shape.face(fold, [side * 0.02, -0.42, 0.04], [side * 0.045, -0.39, 0.04], [side * 0.05, -0.47, 0.03]);
-  }
+  const [wing, fold, gold, fur, dark]: Rgb[] = [[0.3, 0.22, 0.2], [0.5, 0.37, 0.3], [1, 0.68, 0.28], [0.42, 0.31, 0.22], [0.08, 0.05, 0.04]];
+  const flat = Math.PI / 2;
+  // Las alas lo envuelven entero; los dedos se marcan como varillas más claras.
+  shape.loft([
+    { y: -0.12, z: 0.01, w: 0.06, h: 0.05, lean: flat }, { y: -0.2, z: 0.01, w: 0.1, h: 0.085, lean: flat }, { y: -0.3, z: 0.01, w: 0.082, h: 0.075, lean: flat },
+  ], 9, [0, -0.045, 0], [0, -0.36, 0.02], (part, up) => (part === 3 || Math.abs(up + 0.2) < 0.25 ? fold : wing));
+  // Collar dorado y cabeza con el hocico hacia delante.
+  shape.loft([{ y: -0.33, z: 0.02, w: 0.062, h: 0.055, lean: flat }, { y: -0.375, z: 0.025, w: 0.045, h: 0.045, lean: flat }], 6, [0, -0.29, 0.02], [0, -0.42, 0.03], () => gold);
+  shape.loft([{ y: -0.4, z: 0.045, w: 0.04, h: 0.036 }, { y: -0.408, z: 0.085, w: 0.021, h: 0.019 }], 5, [0, -0.4, 0], [0, -0.412, 0.135], (part) => (part === 3 ? dark : fur));
+  // Orejas, ojos y patas.
+  shape.pair(fold, [0.012, -0.43, 0.04], [0.04, -0.41, 0.035], [0.045, -0.485, 0.02]).pair(fur, [0.012, -0.43, 0.02], [0.04, -0.41, 0.035], [0.045, -0.485, 0.02]);
+  shape.pair(dark, [0.034, -0.4, 0.066], [0.03, -0.415, 0.07], [0.028, -0.402, 0.083]);
+  shape.pair(fur, [0.008, 0, 0], [0.026, 0, 0], [0.022, -0.09, 0]).pair(fur, [0.016, 0, 0.012], [0.016, 0, -0.012], [0.022, -0.09, 0]);
   return shape;
 })();
