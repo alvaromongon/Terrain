@@ -850,7 +850,7 @@ export function rata(scene: Scene, far: Silhouette, close = false): Mesh {
 }
 
 /** Contrafuertes: tablas que salen del pie del tronco. De lejos se recogen dentro de él. */
-function buttresses(scene: Scene, count: number, height: number, reach: number, color: Rgb): Piece {
+export function buttresses(scene: Scene, count: number, height: number, reach: number, color: Rgb): Piece {
   const positions: number[] = [];
   const indices: number[] = [];
   const shade: number[] = [];
@@ -866,7 +866,10 @@ function buttresses(scene: Scene, count: number, height: number, reach: number, 
         const w = side * 0.028 * (1 - i / 3);
         positions.push(c * r, y, s * r, c * r * 0.5 - s * w, 0, s * r * 0.5 + c * w);
         shade.push(1.05, 0.65);
-        if (i > 0) indices.push(base + i * 2 - 2, base + i * 2 - 1, base + i * 2, base + i * 2, base + i * 2 - 1, base + i * 2 + 1);
+        if (i === 0) return;
+        // Las caras van en espejo: en una se invierte el orden para que su normal mire hacia fuera.
+        const [a, b, d, e] = [0, 1, 2, 3].map((v) => base + i * 2 - 2 + v);
+        indices.push(...(side > 0 ? [a, d, b, d, e, b] : [a, b, d, d, b, e]));
       });
     }
   }
@@ -958,7 +961,7 @@ function branches(scene: Scene, tiers: [number, number, number][], color: Rgb, t
 
 export function conifer(scene: Scene, far: Silhouette, close = false): Mesh {
   // Ramas que sostienen el primer piso y piñas en las puntas de los demás.
-  const spokes = Array.from({ length: 7 }, (_, k) => {
+  const spokes = Array.from({ length: close ? 7 : 0 }, (_, k) => {
     const a = (k / 7) * Math.PI * 2;
     return tube(scene, (t) => ({ at: [Math.cos(a) * 0.42 * t, 0.5 - 0.13 * t * t, Math.sin(a) * 0.42 * t], radius: 0.016 * (1 - 0.6 * t) }), 3, 1, a, BARK, () => 0.9, () => ({ at: [0, 0.5, 0] }));
   });

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { CRAB, PIGEON, ROOSTING_BAT } from '../src/scene/critters';
 import { FAR } from '../src/scene/foliageMaterial';
 import { TRIANGLES } from '../src/scene/wildlife';
-import { acacia, broadleaf, conifer, crown, emergent, FEW_FRONDS, fern, fig, mangrove, palm, pandanus, rata } from '../src/scene/vegetation';
+import { acacia, broadleaf, buttresses, conifer, crown, emergent, FEW_FRONDS, fern, fig, mangrove, palm, pandanus, rata } from '../src/scene/vegetation';
 
 describe('detalle de cerca', () => {
   const scene = new Scene(new NullEngine());
@@ -62,6 +62,36 @@ describe('detalle de cerca', () => {
     const [a, b] = [reach(close.getVerticesData(FAR)!, 4, close), reach(full.getVerticesData(VertexBuffer.PositionKind)!, 3, full)];
     expect(a.wide).toBeLessThanOrEqual(b.wide + 0.01);
     expect(a.tall).toBeLessThanOrEqual(b.tall + 0.01);
+  });
+
+  it.each([false, true])('ningún modelo deja piezas sueltas en la escena (de cerca: %s)', (close) => {
+    const own = new Scene(new NullEngine());
+    for (const make of [broadleaf, mangrove, conifer, acacia, fig, rata, emergent]) {
+      const top = crown(own, 0.68, 0.95, [0.04, 0.95, 0.03], [0.27, 0.45, 0.19]);
+      const mesh = make(own, top, close);
+      expect(own.meshes.filter((m) => m !== mesh && m !== top.mesh)).toEqual([]);
+      mesh.dispose();
+      top.mesh.dispose();
+    }
+    for (const [make, fronds] of [[palm, 9], [fern, 13], [pandanus, 9]] as const) {
+      const mesh = make(own, fronds, close);
+      expect(own.meshes.filter((m) => m !== mesh)).toEqual([]);
+      mesh.dispose();
+    }
+  });
+
+  it('cada cara de un contrafuerte mira hacia su lado', () => {
+    const { mesh } = buttresses(scene, 5, 0.6, 0.38, [1, 1, 1]);
+    const [p, n] = [mesh.getVerticesData(VertexBuffer.PositionKind)!, mesh.getVerticesData(VertexBuffer.NormalKind)!];
+    // Por tabla, dos caras de ocho vértices; los impares están en el suelo, a un lado u otro del filo.
+    for (let k = 0; k < 5; k++) {
+      const [c, s] = [Math.cos(k * 2.39996 + 0.7), Math.sin(k * 2.39996 + 0.7)];
+      for (const start of [k * 16, k * 16 + 8]) {
+        const foot = start + 1;
+        const side = Math.sign(-s * p[foot * 3] + c * p[foot * 3 + 2]);
+        for (let i = start; i < start + 6; i++) expect((-s * n[i * 3] + c * n[i * 3 + 2]) * side).toBeGreaterThan(0);
+      }
+    }
   });
 
   it('antes del relevo, el tronco detallado ya tiene la forma del simple', () => {
