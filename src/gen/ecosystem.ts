@@ -260,7 +260,8 @@ export class Ecosystem {
   private readonly aquifer: Float32Array;
   /** Suelo arrastrado este año en cada celda. */
   private readonly washed: Float32Array;
-  private readonly undoable: Float32Array[][] = [];
+  /** Por cada alteración, cómo estaban los campos que cambió. */
+  private readonly undoable: Map<Float32Array, Float32Array>[] = [];
   /** Hierba y ramas secas acumuladas, de 0 a 1: lo que arde. Un fuego lo gasta y tarda décadas en juntarse otra vez. */
   private readonly fuel: Float32Array;
   /** Suelo arrancado que sigue en barrancos y cauces: tarda años en salir al mar. */
@@ -486,8 +487,7 @@ export class Ecosystem {
 
   /** Tala o quema un círculo; `x`, `y` y `radius` en celdas de la malla base. */
   disturb(kind: Disturbance, x: number, y: number, radius: number): void {
-    this.undoable.push(this.fragile().map((field) => field.slice()));
-    if (this.undoable.length > MAX_UNDO) this.undoable.shift();
+    const before = this.snapshot();
     const { size: m, forest } = this;
     const [cx, cy, r] = [x / ECO_SCALE, y / ECO_SCALE, radius / ECO_SCALE];
     for (const i of this.living) {
@@ -501,6 +501,10 @@ export class Ecosystem {
       if (kind === 'burn') this.seabirds[i] *= 0.3;
       if (kind === 'burn') this.crabs[i] *= 0.4;
     }
+    // Se guarda solo lo que ha cambiado: el resto ocuparía mucho para nada.
+    for (const [field, saved] of before) if (field.every((v, i) => v === saved[i])) before.delete(field);
+    this.undoable.push(before);
+    if (this.undoable.length > MAX_UNDO) this.undoable.shift();
   }
 
   /** Cuántas alteraciones se pueden deshacer: las hechas desde el último año. */
@@ -510,13 +514,13 @@ export class Ecosystem {
 
   /** Deshace la última alteración. Una vez pasa el año, ya no tiene vuelta. */
   undo(): void {
-    const saved = this.undoable.pop();
-    if (saved) this.fragile().forEach((field, k) => field.set(saved[k]));
+    this.undoable.pop()?.forEach((saved, field) => field.set(saved));
   }
 
-  /** Lo que cambia al talar o quemar. */
-  private fragile(): Float32Array[] {
-    return [this.forest, this.grass, this.humus, this.ash, this.fuel, this.scorch, this.birds, this.bats, this.seabirds, this.crabs];
+  /** Copia de todos los campos de la clase, también los privados: así deshacer no depende de una lista que mantener. */
+  private snapshot(): Map<Float32Array, Float32Array> {
+    const fields = Object.values(this).filter((value) => value instanceof Float32Array);
+    return new Map(fields.map((field) => [field, field.slice()]));
   }
 
   /** Arde una celda. Deja ceniza que abona, pero se lleva mantillo; el suelo lo arrastra después la lluvia. */
