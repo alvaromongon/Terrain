@@ -219,6 +219,23 @@ describe('deshacer', () => {
     expect(eco.state()).toEqual(wild.state());
   });
 
+  it('devuelve también lo que cambie una regla nueva, sin apuntarlo en ninguna lista', () => {
+    const eco = settled();
+    const before = eco.state();
+    const burn = eco['burn'];
+    eco['burn'] = function (this: Ecosystem, i: number) {
+      burn.call(this, i);
+      this.scar[i] = 1;
+      this['loose'][i] += 1;
+    };
+    const loose = eco['loose'].slice();
+    eco.disturb('burn', SIZE / 2, SIZE / 2, 20);
+    expect(eco.scar).not.toEqual(before.scar);
+    eco.undo();
+    expect(eco.state()).toEqual(before);
+    expect(eco['loose']).toEqual(loose);
+  });
+
   it('cuando pasa el año ya no hay vuelta atrás', () => {
     const eco = settled();
     eco.disturb('fell', SIZE / 2, SIZE / 2, 20);

@@ -15,6 +15,7 @@ interface MapContext {
 export function watchMap(canvas: HTMLCanvasElement, { game, small, view, island }: MapContext): void {
   const info = document.getElementById('info')!;
   const infoText = document.getElementById('info-text')!;
+  const panel = document.getElementById('panel')!;
 
   function showCard({ name, facts, changes, life }: Card, e: PointerEvent): void {
     const line = (tag: string, text: string) => Object.assign(document.createElement(tag), { textContent: text });
@@ -26,8 +27,8 @@ export function watchMap(canvas: HTMLCanvasElement, { game, small, view, island 
       ...(life ? [line('p', life)] : []),
     );
     info.hidden = false;
-    // Junto al cursor; en pantallas pequeñas, abajo, donde el dedo no lo tapa.
-    info.style.left = small.matches ? '' : `${Math.max(12, Math.min(e.clientX + 14, innerWidth - info.offsetWidth - 12))}px`;
+    // Junto al cursor y sin meterse bajo el panel; en pantallas pequeñas, abajo, donde el dedo no lo tapa.
+    info.style.left = small.matches ? '' : `${Math.max(12, Math.min(e.clientX + 14, panel.offsetLeft - info.offsetWidth - 12))}px`;
     info.style.top = small.matches ? '' : `${Math.max(12, Math.min(e.clientY + 14, innerHeight - info.offsetHeight - 12))}px`;
   }
 
