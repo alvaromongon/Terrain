@@ -107,13 +107,12 @@
       </div>
       <button type="button" class="tool" data-tool="fell" aria-pressed="false" disabled>Talar</button>
       <button type="button" class="tool" data-tool="burn" aria-pressed="false" disabled>Quemar</button>
+      <div id="mode" hidden>
+        <p role="status"><strong></strong> <span>Toca dónde. El tiempo espera.</span></p>
+        <button type="button" id="undo" disabled>Deshacer</button>
+        <button type="button" id="done">Listo</button>
+      </div>
     </section>
-
-    <div id="mode" hidden>
-      <p role="status"><strong></strong> <span>Toca dónde. El tiempo espera.</span></p>
-      <button type="button" id="undo" disabled>Deshacer</button>
-      <button type="button" id="done">Listo</button>
-    </div>
 
     <form id="controls">
       <label for="seed">Semilla</label>
