@@ -21,3 +21,11 @@ export function run({ islands = ISLANDS.length, starts = 10 } = {}, log: (text: 
   log(`B1: ${b1(tallies).toFixed(1)} puntos`);
   log(`Ha tardado ${((performance.now() - before) / 1000).toFixed(0)} s`);
 }
+
+/** Las cantidades escritas tras `npm run bots`. Lo que falta queda por defecto; lo que no es un número, `run` lo rechaza. */
+export function quantities([islands, starts]: string[]): { islands?: number; starts?: number } {
+  return {
+    ...(islands !== undefined && { islands: Number(islands) }),
+    ...(starts !== undefined && { starts: Number(starts) }),
+  };
+}

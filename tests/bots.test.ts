@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hashSeed } from '../src/gen/random';
-import { run } from '../src/tribe/cli';
+import { quantities, run } from '../src/tribe/cli';
 import { b1, ISLANDS, playIsland, tally } from '../src/tribe/match';
 
 const played = ['isla-3', 'isla-4'].flatMap((name) => playIsland(hashSeed(name), 5));
@@ -42,6 +42,12 @@ describe('los cinco bots', () => {
   it('la orden no acepta cantidades imposibles', () => {
     expect(() => run({ islands: 1, starts: -1 }, () => {})).toThrow();
     expect(() => run({ islands: 0.5 }, () => {})).toThrow();
+  });
+
+  it('la orden rechaza lo que no es un número, en vez de jugar con lo de siempre', () => {
+    expect(quantities([])).toEqual({});
+    expect(quantities(['3', '4'])).toEqual({ islands: 3, starts: 4 });
+    expect(() => run(quantities(['1', 'diez']), () => {})).toThrow('Islas e inicios son enteros mayores que cero');
   });
 
   it('las islas de ajuste son 20 distintas', () => {
