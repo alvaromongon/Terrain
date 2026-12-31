@@ -169,3 +169,24 @@ describe('los golpes sin aviso', () => {
     expect(turn.lost.food).toBeLessThan(2);
   });
 });
+
+describe('lo que cuenta cada decisión', () => {
+  it('sin golpes, nada se pierde por ellos ni muere nadie por el golpe', () => {
+    const turn = new TribeGame(worlds[0], 'coast').decide(plan({ fish: 20 }));
+    expect(turn).toMatchObject({ struck: 0, lost: { food: 0, canoe: 0, harvest: 0 }, hunger: null });
+  });
+
+  it('un golpe dice cuánta gente y cuánta comida de la que se iba a traer se ha llevado', () => {
+    const turn = new TribeGame(worlds[0], 'coast').decide(plan({ fish: 14, gather: 6 }), { cyclone: true });
+    expect(turn.struck).toBeGreaterThan(0);
+    expect(turn.lost.harvest).toBeGreaterThan(0);
+  });
+
+  it('un hambre dice cuántas raciones faltaban y cuál es su causa', () => {
+    const game = new TribeGame(worlds[0], 'valley');
+    game.decide(idle());
+    const turn = game.decide(idle());
+    expect(turn.hunger).toBe('allocation');
+    expect(turn.short).toBeGreaterThan(0);
+  });
+});

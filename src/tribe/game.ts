@@ -50,8 +50,15 @@ export interface Turn {
   felled: number;
   deaths: number;
   births: number;
-  /** Lo que se ha llevado un golpe. */
-  lost: { food: number; canoe: number };
+  /** De los muertos, quienes se ha llevado el golpe; el resto, el hambre. */
+  struck: number;
+  /** Lo que se ha llevado un golpe: de la despensa, de la canoa y de la comida que se iba a traer. */
+  lost: { food: number; canoe: number; harvest: number };
+  /** Raciones que ha quitado la falta de lluvia. */
+  drought: number;
+  /** Raciones que han faltado y, si por ello ha muerto gente, por qué. */
+  short: number;
+  hunger: Cause | null;
   end: End | null;
 }
 
@@ -155,8 +162,10 @@ export class TribeGame {
 
     const short = Math.max(0, this.people - this.stored);
     const starved = short >= 1 ? Math.min(this.people, Math.max(1, Math.round(short * STARVED))) : 0;
-    this.harm = suffered(this.harm, this.blows(plan, { harvested, lost: lost.food, weather }));
-    if (starved) this.blame(causeOf(this.harm, short), starved);
+    const blows = this.blows(plan, { harvested, lost: lost.food, weather });
+    this.harm = suffered(this.harm, blows);
+    const hunger = starved ? causeOf(this.harm, short) : null;
+    if (hunger) this.blame(hunger, starved);
     // Con la despensa otra vez llena para todos, lo perdido ya no se echa de menos.
     else if (this.stored >= 2 * this.people) this.harm = {};
     this.harm = unaccounted(this.harm, short);
@@ -177,7 +186,11 @@ export class TribeGame {
       this.year++;
       this.report = null;
     }
-    return { year, season, rain: report.rain, cyclone, greatFlood, harvested, felled, deaths: struck + starved, births, lost, end: this.end };
+    const harvestLost = cyclone || greatFlood ? Math.max(0, blows[greatFlood ? 'flood' : 'cyclone']! - lost.food) : 0;
+    return {
+      year, season, rain: report.rain, cyclone, greatFlood, harvested, felled, deaths: struck + starved, births, struck,
+      lost: { ...lost, harvest: harvestLost }, drought: Math.max(0, blows.drought!), short, hunger, end: this.end,
+    };
   }
 
   private blame(cause: Cause, deaths: number): void {
