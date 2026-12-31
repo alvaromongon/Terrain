@@ -52,7 +52,7 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 | Qué engancha | En la isla |
 |---|---|
 | La curiosidad: saber que falta algo por saber. Además, [se recuerda mejor lo que se aprende con curiosidad](https://pmc.ncbi.nlm.nih.gov/articles/PMC4252494) | Siempre hay una pregunta a la vista: qué hay tras la niebla, por qué baja turbio el río |
-| Lo incierto: un resultado que no se sabe seguro atrae más que uno fijo | Años secos y crecidas llegan sin avisar, pero quien lee la isla se prepara mejor |
+| Lo incierto: un resultado que no se sabe seguro atrae más que uno fijo | El año seco avisa antes, aunque no siempre acierta; el ciclón y la crecida excepcional llegan sin avisar |
 | [Decidir por uno mismo y notar que se mejora](https://link.springer.com/content/pdf/10.1007%2Fs11031-006-9051-8.pdf): es lo que predice disfrutar de un juego y volver | Acertar con el sitio porque se ha entendido la isla |
 | Lo que queda a medias pide terminarse | Un bosque que vuelve, un campamento que espera su primera crecida |
 

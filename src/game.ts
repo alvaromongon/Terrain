@@ -1,4 +1,5 @@
 import { braked, Clock, dateAt, DEFAULT_PACE, PACES, seasonAt, tideAt, weatherAt } from './clock';
+import type { Signal } from './gen/climate';
 import { type Asked, type Disturbance, type LifeState, VERY_DRY } from './gen/ecosystem';
 import type { Season } from './gen/seasons';
 import type { LifeMessage, WorkerRequest } from './worker';
@@ -32,6 +33,7 @@ export interface Frame {
 }
 
 const SEASON_TEXT: Record<Season, string> = { rains: 'lluvias', flood: 'crecida', dry: 'seca' };
+const WINDS_TEXT: Record<Signal, string> = { none: '', weak: 'alisios flojos', clear: 'alisios muy flojos' };
 
 /** Cómo viene el año: El Niño y La Niña solo se nombran si se notan. */
 function yearText(rain: number, nino: number): string {
@@ -67,6 +69,8 @@ export class Game {
   private storm = false;
   /** Lo que ha pasado este año. */
   private event = '';
+  /** Lo que avisan los alisios del año que viene. */
+  private tradeWinds: Signal = 'none';
   /** Coral que queda: solo se sabe al pasar un año. */
   private coral = 1;
   /** La velocidad que ha elegido el jugador; con el freno, el mando enseña la real y esta espera. */
@@ -95,6 +99,7 @@ export class Game {
     this.great = this.storm = false;
     this.asked = {};
     this.event = '';
+    this.tradeWinds = 'none';
     this.resume = false;
     this.canUndo = false;
     this.coral = 1;
@@ -129,6 +134,7 @@ export class Game {
       // A cámara lenta puede cambiarse de velocidad con un año aún sin enseñar.
       this.reveal();
       this.event = '';
+      this.tradeWinds = 'none';
       this.great = this.storm = false;
       this.waiting = true;
       this.table.ask({ type: 'year', asked: this.asked });
@@ -146,11 +152,16 @@ export class Game {
     if (!this.origin) return null;
     const { event, great, clock: { time, pace } } = this;
     const now = this.playing || time > 0 ? seasonAt(time, this.rain, pace) : null;
-    return [dateAt(time, pace), ...(now && !(now === 'dry' && event.startsWith('muy seco')) && !(now === 'flood' && great) ? [SEASON_TEXT[now]] : []), ...(event ? [event] : [])].join(' · ');
+    const season = now && !(now === 'dry' && event.startsWith('muy seco')) && !(now === 'flood' && great) ? SEASON_TEXT[now] : '';
+    // Los alisios solo se notan en la seca.
+    const winds = now === 'dry' ? WINDS_TEXT[this.tradeWinds] : '';
+    return [dateAt(time, pace), season, winds, event].filter(Boolean).join(' · ');
   }
 
   /** Lo que llega del worker. */
   receive(message: LifeMessage): void {
+    // Los alisios no esperan a que se enseñe el año: se notan desde que empieza su seca.
+    this.tradeWinds = message.tradeWinds;
     if (message.change !== 'year') return this.apply(message);
     const report = message.report!;
     this.waiting = false;
