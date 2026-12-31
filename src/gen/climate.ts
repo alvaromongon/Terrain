@@ -31,6 +31,12 @@ function dueNino(seed: number, year: number): number {
   return year - span * NINO.every === Math.floor(hash2(span, seed + 14) * NINO.every) ? 0.3 + 0.7 * hash2(span, seed + 15) : 0;
 }
 
+/** Si ese año trae un ciclón o una crecida excepcional, contando con que nadie los pida. */
+export function strikes(seed: number, year: number): boolean {
+  const { cyclone, greatFlood } = climate(seed, year, dueNino(seed, year - 1));
+  return cyclone > 0 || greatFlood;
+}
+
 /**
  * El tiempo de un año. `before` es El Niño del año anterior; `settled`, si ya puede haber temporales;
  * `asked` trae los que se piden a mano.

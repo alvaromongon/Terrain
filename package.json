@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bots": "node scripts/bots.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "^9.40.0"
