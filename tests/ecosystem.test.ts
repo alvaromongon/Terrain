@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Biome } from '../src/gen/biomes';
+import { tradeWinds } from '../src/gen/climate';
 import { FLOOD_YEARLY } from '../src/gen/seasons';
 import { Ecosystem, fireSurvival, lifeFields, ECO_SCALE, VERY_DRY, type LifeState, type Year } from '../src/gen/ecosystem';
 import { explain, muddiness, murkiness, residents, streamLeft, wildlife } from '../src/gen/explain';
@@ -52,6 +53,15 @@ describe('ecosistema', () => {
       expect(mean(late) / mean(early)).toBeLessThan(1.1);
     }
     expect(sum(eco.forest) / sum(before.forest)).toBeGreaterThan(0.85);
+  });
+
+  it('dice cómo aflojan los alisios para el año que viene, sin cambiar la isla', () => {
+    const [asked, untouched] = [settled(), settled()];
+    for (let year = 1; year <= 20; year++) {
+      expect(asked.tradeWinds()).toBe(tradeWinds(islands[0].seed + 301, year));
+      expect(asked.step()).toEqual(untouched.step());
+    }
+    expect(asked.state()).toEqual(untouched.state());
   });
 
   it('estable no es quieto: hay años secos e incendios, y ninguno arrasa la isla', () => {

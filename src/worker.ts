@@ -1,4 +1,5 @@
 import { buildChunk, CHUNK, chunkVisible, DetailedGround, type ChunkGeometry } from './scene/chunks';
+import type { Signal } from './gen/climate';
 import { Ecosystem, type Asked, type Disturbance, type LifeState, type Year } from './gen/ecosystem';
 import { generateIsland, type Island } from './gen/island';
 
@@ -15,6 +16,8 @@ export interface LifeMessage {
   year: number;
   state: LifeState;
   report?: Year;
+  /** Cómo aflojan los alisios: avisa del año siguiente. No va en el resumen, que es lo que ha pasado. */
+  tradeWinds: Signal;
   /** Qué lo ha cambiado. */
   change: LifeChange;
   /** Alteraciones que aún se pueden deshacer. */
@@ -46,7 +49,7 @@ const buffers = ({ geometry: g }: ChunkMessage) => [
 
 function tell(change: LifeChange, report?: Year): void {
   const state = ecosystem.state();
-  const message: LifeMessage = { type: 'life', year: ecosystem.year, state, report, change, undos: ecosystem.undos };
+  const message: LifeMessage = { type: 'life', year: ecosystem.year, state, report, tradeWinds: ecosystem.tradeWinds(), change, undos: ecosystem.undos };
   self.postMessage(message, { transfer: Object.values(state).map((field: Float32Array<ArrayBuffer>) => field.buffer) });
 }
 

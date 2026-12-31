@@ -9,7 +9,7 @@ const field = (v: number) => new Float32Array([v]);
 const state = (v = 1) => Object.fromEntries(['forest', 'soil', 'humus', 'birds', 'fish', 'raptors', 'sharks'].map((k) => [k, field(v)])) as unknown as LifeState;
 const calm: Year = { rain: 1, nino: 0, cyclone: 0, greatFlood: false, burnt: 0, coral: 1 } as Year;
 const message = (change: LifeMessage['change'], extra: Partial<LifeMessage> = {}): LifeMessage => ({
-  type: 'life', year: 1, state: state(), change, undos: 0, ...extra,
+  type: 'life', year: 1, state: state(), change, undos: 0, tradeWinds: 'none', ...extra,
 });
 
 /** Una partida con lo que pide al worker y lo que enseña apuntado. */
@@ -35,6 +35,47 @@ function run(game: Game_, seconds: number) {
 const years = (sent: WorkerRequest[]) => sent.filter((r) => r.type === 'year').length;
 /** A un año por segundo. */
 const YEARLY = PACES.findIndex((p) => p.years === 1);
+
+describe('los alisios', () => {
+  /** A un mes por segundo, deja correr hasta la parte del año pedida. */
+  const until = (game: Game_, seconds: number) => {
+    game.togglePlay();
+    run(game, seconds);
+  };
+
+  it.each([
+    ['weak', 'alisios flojos'],
+    ['clear', 'alisios muy flojos'],
+  ] as const)('con señal %s, la línea de la fecha lo dice solo durante la seca', (tradeWinds, text) => {
+    const { game } = setup({ started: false });
+    game.receive(message('start', { year: 0, tradeWinds }));
+    expect(game.tick(0, free).news).not.toContain('alisios');
+    until(game, 3);
+    expect(game.tick(0, free).news).not.toContain('alisios');
+    run(game, 5);
+    expect(game.tick(0, free).news).toContain(`seca · ${text}`);
+  });
+
+  it('sin señal no dice nada', () => {
+    const { game } = setup({ started: false });
+    game.receive(message('start', { year: 0, tradeWinds: 'none' }));
+    until(game, 8);
+    expect(game.tick(0, free).news).toBe('Año 0, mes 9 · seca');
+  });
+
+  it('cada año trae la suya, y la del anterior no se queda', () => {
+    const { game } = setup({ started: false });
+    game.receive(message('start', { year: 0, tradeWinds: 'clear' }));
+    until(game, 12.5);
+    game.receive(message('year', { report: calm, tradeWinds: 'none' }));
+    run(game, 7);
+    expect(game.tick(0, free).news).not.toContain('alisios');
+    game.reset();
+    game.receive(message('start', { year: 0 }));
+    until(game, 8);
+    expect(game.tick(0, free).news).not.toContain('alisios');
+  });
+});
 
 describe('el paso de los años', () => {
   it('no deja pasar el tiempo hasta que se le da', () => {

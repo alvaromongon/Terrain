@@ -1,4 +1,5 @@
 import { Biome, temperature } from './biomes';
+import { climate, NINO, tradeWinds, type Asked, type Signal } from './climate';
 import { PEAK, type Island } from './island';
 import { hash2 } from './random';
 import { FLOOD_RARE, FLOOD_YEARLY } from './seasons';
@@ -13,8 +14,6 @@ const NORMAL = 30;
 /** Hasta dónde llega el barro desde la costa, en celdas del ecosistema. */
 const COAST = 26;
 
-/** Una crecida excepcional cada tantos años, de media. */
-const GREAT_FLOOD_EVERY = 50;
 /** Parte de los árboles que arranca una crecida excepcional junto al cauce; en su borde, ninguno. */
 const UPROOTED = 0.55;
 /** Lluvia por debajo de la cual el río no se desborda ese año. */
@@ -27,20 +26,14 @@ const HUMUS_GAIN = 0.09;
 /** Coral que vuelve cada año, solo y con todos sus peces: con ellos, casi todo en década y media. */
 const CORAL_GAIN = { alone: 0.05, fish: 0.14 };
 
-/** Cada cuántos años, de media, golpea la isla un ciclón de los que dañan el bosque. */
-export const CYCLONE_EVERY = 25;
 /** Lo peor que hace el viento más fuerte en lo más expuesto: árboles muertos, y partidos que rebrotan. */
 const GALE = { killed: 0.2, snapped: 0.75 };
-/**
- * El Niño llega una vez en cada tramo de estos años, unos flojos y otros fuertes. `drought`: lluvia que quita
- * el más fuerte. `bleaching`: fuerza a partir de la que el agua caliente blanquea coral: sin el
- * calentamiento de hoy, una vez por siglo o menos.
- */
-const NINO = { every: 5, drought: 0.42, bleaching: 0.97 };
 /** Lluvia por debajo de la que un año es muy seco: el bosque arde. */
 export const VERY_DRY = 0.7;
 /** Deslizamientos: parte de lo más empinado que se suelta en un gran temporal, y cuántas veces más sin raíces. */
 const SLIDE = { chance: 0.05, rootless: 4.5 };
+
+export { CYCLONE_EVERY, type Asked } from './climate';
 
 /** Lo que se le puede hacer a un terreno. */
 export type Disturbance = 'fell' | 'burn';
@@ -137,13 +130,6 @@ export function lifeFields(size: number) {
 }
 
 export type LifeState = ReturnType<typeof lifeFields>;
-
-/** Temporales que se piden a mano. */
-export interface Asked {
-  greatFlood?: boolean;
-  cyclone?: boolean;
-  nino?: boolean;
-}
 
 /** Barro de más, sobre el habitual, con el que no sobrevive el coral. */
 const MUD_LETHAL = 0.03;
@@ -441,11 +427,8 @@ export class Ecosystem {
   step(downstream = true, asked: Asked = {}): Year {
     this.year++;
     this.undoable.length = 0;
-    const greatFlood = asked.greatFlood || (this.settled && hash2(this.year, this.seed + 5) * GREAT_FLOOD_EVERY < 1);
-    // Hace falta un año de mucha lluvia para que el río se salga tanto.
-    const nino = (this.nino = this.pacific(asked.nino));
-    const cyclone = this.cyclone(asked.cyclone);
-    const rain = greatFlood ? 1.3 : this.weather() + (cyclone > 0 ? 0.2 : 0);
+    const { nino, cyclone, greatFlood, rain } = climate(this.seed, this.year, this.nino, this.settled, asked);
+    this.nino = nino;
     this.spreadMangrove();
     this.flowWater(rain);
     const slid = this.landslides(greatFlood ? 1 : cyclone > 0 ? 0.4 + 0.6 * cyclone : rain > 1.1 ? 0.1 : 0);
@@ -475,6 +458,11 @@ export class Ecosystem {
     for (const i of reefs) alive += coral[i];
     const count = living.length;
     return { year: this.year, rain, greatFlood, nino, cyclone, slid: slid / count, burnt: burnt / count, forest: f / count, grass: g / count, soil: s / count, silt: lost / count, coral: reefs.length ? alive / reefs.length : 1 };
+  }
+
+  /** Lo que aflojan los alisios ahora, que avisa de cómo puede venir el año siguiente. No cambia nada. */
+  tradeWinds(): Signal {
+    return tradeWinds(this.seed, this.year + 1);
   }
 
   /** Copia del estado, para enseñarlo o compararlo. */
@@ -536,25 +524,6 @@ export class Ecosystem {
     scorch[i] = 1;
   }
 
-  /** El Niño y La Niña de este año, de -1 a 1. */
-  private pacific(asked = false): number {
-    if (asked) return 1;
-    const { year, seed, nino } = this;
-    const span = Math.floor(year / NINO.every);
-    if (year - span * NINO.every === Math.floor(hash2(span, seed + 14) * NINO.every)) {
-      return 0.3 + 0.7 * hash2(span, seed + 15);
-    }
-    // Tras uno fuerte, el Pacífico se pasa al otro lado.
-    return nino > 0.55 ? -0.6 * nino : 0;
-  }
-
-  /** Lluvia del año respecto a la normal: algo de azar y lo que diga el Pacífico. */
-  private weather(): number {
-    const { nino } = this;
-    const usual = 0.86 + 0.3 * hash2(this.year, this.seed + 1);
-    return usual - (nino > 0 ? NINO.drought * nino * nino : 0.3 * nino);
-  }
-
   /** El agua muy caliente blanquea el coral, sobre todo en la laguna, donde apenas se renueva. */
   private bleach(nino: number): void {
     const { reefs, coral, swell, bleached } = this;
@@ -564,14 +533,6 @@ export class Ecosystem {
       coral[i] *= 1 - lost;
       bleached[i] = Math.max(0.9 * bleached[i], lost);
     }
-  }
-
-  /** Fuerza del ciclón de este año, o 0. Casi todos son de los menos fuertes. */
-  private cyclone(asked = false): number {
-    const { year, seed } = this;
-    const force = hash2(year, seed + 7);
-    if (asked) return 0.7 + 0.3 * force;
-    return this.settled && hash2(year, seed + 6) * CYCLONE_EVERY < 1 + 0.3 * this.nino ? 0.4 + 0.6 * force * force : 0;
   }
 
   /** El viento del ciclón: qué árboles parte y qué coral rompe su oleaje. */
