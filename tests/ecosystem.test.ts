@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Biome } from '../src/gen/biomes';
-import { tradeWinds } from '../src/gen/climate';
+import { strikes, tradeWinds } from '../src/gen/climate';
 import { FLOOD_YEARLY } from '../src/gen/seasons';
 import { Ecosystem, fireSurvival, lifeFields, ECO_SCALE, VERY_DRY, type LifeState, type Year } from '../src/gen/ecosystem';
 import { explain, muddiness, murkiness, residents, streamLeft, wildlife } from '../src/gen/explain';
@@ -843,6 +843,35 @@ describe('campos del estado', () => {
       expect(state[name], name).toEqual(eco[name]);
       expect(state[name].buffer, name).not.toBe(eco[name].buffer);
       expect(state[name].buffer, name).not.toBe(again[name].buffer);
+    }
+  });
+});
+
+describe('lo que usan las reglas del juego', () => {
+  it('una copia vive la misma historia y no toca el original', () => {
+    const eco = settled();
+    const before = eco.state();
+    const copy = eco.fork();
+    const years = run(copy, 10);
+    expect(eco.state()).toEqual(before);
+    expect(run(eco, 10)).toEqual(years);
+    expect(eco.state()).toEqual(copy.state());
+  });
+
+  it('talar celdas da la madera del bosque que había y labrar quita además la hierba', () => {
+    const eco = settled();
+    const cell = slopeLike(eco, islands[0], 0.2);
+    const [forest, grass] = [eco.forest[cell], eco.grass[cell]];
+    expect(eco.clear([cell])).toBeCloseTo(forest * 0.97, 4);
+    expect(eco.till([cell])).toBeGreaterThan(0);
+    expect(eco.grass[cell]).toBeCloseTo(grass * 0.3, 5);
+  });
+
+  it('los años de temporal se saben antes de vivirlos', () => {
+    const eco = settled();
+    for (let year = 1; year <= 60; year++) {
+      const { cyclone, greatFlood } = eco.step();
+      if (year > 1) expect(strikes(eco.climateSeed, year)).toBe(cyclone > 0 || greatFlood);
     }
   });
 });

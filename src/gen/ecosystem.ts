@@ -460,6 +460,11 @@ export class Ecosystem {
     return { year: this.year, rain, greatFlood, nino, cyclone, slid: slid / count, burnt: burnt / count, forest: f / count, grass: g / count, soil: s / count, silt: lost / count, coral: reefs.length ? alive / reefs.length : 1 };
   }
 
+  /** La semilla de su clima, para saber cuándo empezar una partida. */
+  get climateSeed(): number {
+    return this.seed;
+  }
+
   /** Lo que aflojan los alisios ahora, que avisa de cómo puede venir el año siguiente. No cambia nada. */
   tradeWinds(): Signal {
     return tradeWinds(this.seed, this.year + 1);
@@ -482,17 +487,57 @@ export class Ecosystem {
       const [dx, dy] = [(i % m) - cx, ((i / m) | 0) - cy];
       if (dx * dx + dy * dy > r * r) continue;
       const before = forest[i];
-      if (kind === 'fell') forest[i] *= 0.03;
-      else this.burn(i);
-      // Las aves se van en cuanto cae el árbol.
-      if (before > 0) for (const animals of [this.birds, this.bats]) animals[i] *= forest[i] / before;
-      if (kind === 'burn') this.seabirds[i] *= 0.3;
-      if (kind === 'burn') this.crabs[i] *= 0.4;
+      if (kind === 'fell') this.fell(i);
+      else {
+        this.burn(i);
+        this.flee(i, before);
+        this.seabirds[i] *= 0.3;
+        this.crabs[i] *= 0.4;
+      }
     }
     // Se guarda solo lo que ha cambiado: el resto ocuparía mucho para nada.
     for (const [field, saved] of before) if (field.every((v, i) => v === saved[i])) before.delete(field);
     this.undoable.push(before);
     if (this.undoable.length > MAX_UNDO) this.undoable.shift();
+  }
+
+  /**
+   * Tala las celdas del ecosistema dadas y devuelve el bosque que se lleva, en celdas llenas de árboles.
+   * Es para las reglas del juego: no se puede deshacer.
+   */
+  clear(cells: Iterable<number>): number {
+    let wood = 0;
+    for (const i of cells) {
+      const before = this.forest[i];
+      this.fell(i);
+      wood += before - this.forest[i];
+    }
+    return wood;
+  }
+
+  /**
+   * Deja al aire el suelo de las celdas dadas, sin bosque y casi sin hierba, hasta que vuelven a crecer:
+   * es lo que hace labrarlas o arrastrar troncos. Devuelve el bosque que se lleva.
+   */
+  till(cells: Iterable<number>): number {
+    let wood = 0;
+    for (const i of cells) {
+      wood += this.clear([i]);
+      this.grass[i] *= 0.3;
+    }
+    return wood;
+  }
+
+  /** Una copia entera que sigue su propia historia: lo que se le haga no toca a esta. */
+  fork(): Ecosystem {
+    const copy = <T>(value: T): T => {
+      if (value instanceof Float32Array || value instanceof Int32Array) return value.slice() as T;
+      if (Object.getPrototypeOf(value ?? 0) !== Object.prototype) return value;
+      return Object.fromEntries(Object.entries(value as object).map(([key, part]) => [key, copy(part)])) as T;
+    };
+    const fork = Object.create(Ecosystem.prototype) as Record<string, unknown>;
+    for (const [key, value] of Object.entries(this)) fork[key] = key === 'undoable' ? [] : copy(value);
+    return fork as unknown as Ecosystem;
   }
 
   /** Cuántas alteraciones se pueden deshacer: las hechas desde el último año. */
@@ -509,6 +554,17 @@ export class Ecosystem {
   private snapshot(): Map<Float32Array, Float32Array> {
     const fields = Object.values(this).filter((value) => value instanceof Float32Array);
     return new Map(fields.map((field) => [field, field.slice()]));
+  }
+
+  private fell(i: number): void {
+    const before = this.forest[i];
+    this.forest[i] *= 0.03;
+    this.flee(i, before);
+  }
+
+  /** Las aves y los murciélagos se van en cuanto cae el árbol. */
+  private flee(i: number, before: number): void {
+    if (before > 0) for (const animals of [this.birds, this.bats]) animals[i] *= this.forest[i] / before;
   }
 
   /** Arde una celda. Deja ceniza que abona, pero se lleva mantillo; el suelo lo arrastra después la lluvia. */
