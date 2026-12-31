@@ -88,6 +88,11 @@ export class TribeGame {
     this.origin = { ...this.around(), yields: { rains: yields(this.site, this.eco, 'rains'), dry: yields(this.site, this.eco, 'dry') } };
   }
 
+  /** Una copia que sigue por su cuenta, para probar qué pasaría con cada reparto. */
+  fork(): TribeGame {
+    return Object.assign(Object.create(TribeGame.prototype) as TribeGame, this, { eco: this.eco.fork(), toll: { ...this.toll } });
+  }
+
   private around() {
     const sum = (cells: number[], field: Float32Array) => cells.reduce((a, i) => a + field[i], 0);
     return { forest: sum(this.site.land, this.eco.forest), fish: sum(this.site.sea, this.eco.fish) };

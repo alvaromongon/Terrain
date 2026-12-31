@@ -11,9 +11,10 @@ export interface Bot {
 }
 
 const SITES: readonly SiteId[] = ['valley', 'coast', 'highland'];
+const SITE_NAMES: Record<SiteId, string> = { valley: 'la vega', coast: 'la costa', highland: 'el alto' };
 
 /** Añade gente a la comida de una en una, donde más dé, hasta llegar a `wanted` raciones o quedarse sin gente. */
-function feed(view: View, wanted: number, left = { gather: 1, fish: 1, farm: 1 }): { plan: Plan; spare: number } {
+export function feed(view: View, wanted: number, left = { gather: 1, fish: 1, farm: 1 }): { plan: Plan; spare: number } {
   const plan = idle();
   let spare = view.people;
   while (spare > 0 && food(plan, view.yields, left) < wanted) {
@@ -82,18 +83,34 @@ export const cautious: Bot = {
   },
 };
 
-/** El mismo reparto pase lo que pase, según la estación. */
-export const fixedPlan: Bot = {
-  name: 'de plan fijo',
-  site: () => 'coast',
-  plan(view) {
-    const shares = view.season === 'rains' ? { gather: 0.2, fish: 0.35, farm: 0.2, fell: 0.1 } : { gather: 0.25, fish: 0.45, farm: 0.05, fell: 0.1 };
-    const plan = idle();
-    for (const task of ['gather', 'fish', 'farm', 'fell'] as const) plan[task] = Math.floor(shares[task] * view.people);
-    plan.build = view.people - plan.gather - plan.fish - plan.farm - plan.fell;
-    return plan;
-  },
+type Shares = Record<'gather' | 'fish' | 'farm' | 'fell', number>;
+
+/** El mismo reparto pase lo que pase, según la estación: partes de la gente; el resto, a la canoa. */
+function fixed(name: string, site: SiteId, rains: Shares, dry: Shares): Bot {
+  return {
+    name,
+    site: () => site,
+    plan(view) {
+      const shares = view.season === 'rains' ? rains : dry;
+      const plan = idle();
+      for (const task of ['gather', 'fish', 'farm', 'fell'] as const) plan[task] = Math.floor(shares[task] * view.people);
+      plan.build = view.people - plan.gather - plan.fish - plan.farm - plan.fell;
+      return plan;
+    },
+  };
+}
+
+/** Los repartos fijos que se prueban en cada sitio: antes de las lluvias y antes de la seca. */
+const SHARES: Record<string, [Shares, Shares]> = {
+  mar: [{ gather: 0.2, fish: 0.35, farm: 0.2, fell: 0.1 }, { gather: 0.25, fish: 0.45, farm: 0.05, fell: 0.1 }],
+  campo: [{ gather: 0.15, fish: 0.2, farm: 0.4, fell: 0.1 }, { gather: 0.3, fish: 0.35, farm: 0.1, fell: 0.1 }],
+  prisa: [{ gather: 0.2, fish: 0.3, farm: 0.15, fell: 0.2 }, { gather: 0.2, fish: 0.45, farm: 0, fell: 0.2 }],
 };
+
+export const fixedPlan: Bot = fixed('de plan fijo', 'coast', ...SHARES.mar);
+
+/** Los planes fijos de B2: cada reparto en cada sitio. */
+export const FIXED_PLANS: readonly Bot[] = SITES.flatMap((site) => Object.entries(SHARES).map(([name, shares]) => fixed(`${name} en ${SITE_NAMES[site]}`, site, ...shares)));
 
 /** Lee la isla: guarda de más si los alisios aflojan, no siembra lo que la seca va a perder y deja el bosque si la pesca baja. */
 export const reader: Bot = {

@@ -10,7 +10,8 @@ Lee lo que toque antes de empezar y actualízalo en el mismo PR que el cambio. U
 |---|---|
 | [README.md](README.md) | Qué es, cómo se ejecuta y cómo funciona por dentro cada parte |
 | [docs/vision.md](docs/vision.md) | Hacia dónde va el juego, qué está decidido y qué es solo una idea |
-| [docs/dinamica.md](docs/dinamica.md) | Tocar la partida: reglas de `src/tribe`, qué se gana y se pierde, la página `?partida` (`src/play`) y los bots (`npm run bots`) |
+| [docs/dinamica.md](docs/dinamica.md) | Tocar la partida: reglas de `src/tribe`, qué se gana y se pierde, la página `?partida` (`src/play`) y los bots |
+| [docs/marcador.md](docs/marcador.md) | Medir un cambio de reglas (`npm run bots`), leer cada benchmark y su historial |
 | [docs/detalle-cercano.md](docs/detalle-cercano.md) | Tocar los troncos y animales de cerca: qué tiene cada modelo, cómo está hecho y su tope |
 | [docs/rendimiento/README.md](docs/rendimiento/README.md) | Antes de optimizar o de añadir algo que se dibuje mucho: límites, conclusiones, lo descartado y cómo medir |
 | [docs/rendimiento/mediciones.md](docs/rendimiento/mediciones.md) | Datos en crudo de cada medida, para comparar con una nueva |
