@@ -4,6 +4,8 @@ import { RULES_VERSION } from './rules';
 
 /** Juega todas las partidas y las resume. `log` enseña por dónde va. */
 export function run({ islands = ISLANDS.length, starts = 10 } = {}, log: (text: string) => void = console.log): void {
+  if (![islands, starts].every((n) => Number.isInteger(n) && n > 0)) throw new Error('Islas e inicios son enteros mayores que cero');
+  islands = Math.min(islands, ISLANDS.length);
   const before = performance.now();
   const played: Played[] = [];
   for (const [k, name] of ISLANDS.slice(0, islands).entries()) {

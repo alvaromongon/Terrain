@@ -39,6 +39,11 @@ describe('los cinco bots', () => {
     expect(said).toMatch(/B1: -?[\d.]+ puntos\nHa tardado \d+ s/);
   });
 
+  it('la orden no acepta cantidades imposibles', () => {
+    expect(() => run({ islands: 1, starts: -1 }, () => {})).toThrow();
+    expect(() => run({ islands: 0.5 }, () => {})).toThrow();
+  });
+
   it('las islas de ajuste son 20 distintas', () => {
     expect(new Set(ISLANDS.map(hashSeed)).size).toBe(20);
   });

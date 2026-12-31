@@ -21,7 +21,7 @@ export function yields(site: Site, eco: Ecosystem, season: Season): Yields {
   const stock = sum(site.sea, eco.fish);
   const soil = site.plots.reduce((a, i) => a + Math.min(1, eco.soil[i] * (0.5 + 0.5 * eco.humus[i]) + 0.4 * Math.max(eco.loam[i], eco.ash[i])), 0) / Math.max(1, site.plots.length);
   const dry = season === 'dry';
-  // En la seca solo se siembra donde queda humedad: en las vegas.
+  // En la seca apenas queda humedad para sembrar; algo más en las vegas.
   const field = 4.4 * site.fertility * soil * (dry ? 0.15 + 0.35 * site.flooded : 1);
   return {
     gather: { first: (2.4 * forest * (dry ? 0.6 : 1)) / Math.max(1, site.land.length), cap: forest * 0.06 * (dry ? 0.6 : 1) },

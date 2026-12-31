@@ -1,5 +1,6 @@
 import type { Signal } from '../gen/climate';
 import type { Asked, Ecosystem, Year } from '../gen/ecosystem';
+import { causeOf, suffered, type Blow, type Harm } from './famine';
 import {
   BIRTHS, BUILT, CANOE_WOOD, CYCLONE, FELLED, GREAT_FLOOD, HORIZON, KEPT, MIN_PEOPLE, SAIL, START, STARVED, TASKS, type Plan, type Season,
 } from './rules';
@@ -69,6 +70,8 @@ export class TribeGame {
   private readonly origin: { forest: number; fish: number; yields: Record<Season, Yields> };
   /** Muertes por cada causa: la mayor es la causa de la derrota. */
   private readonly toll: Partial<Record<Cause, number>> = {};
+  /** Las raciones que cada golpe ha quitado desde la última vez que la despensa dio para todos. */
+  private harm: Harm = {};
   end: End | null = null;
 
   /** `world` está en el año en que empieza la partida; no se toca. */
@@ -152,7 +155,10 @@ export class TribeGame {
 
     const short = Math.max(0, this.people - this.stored);
     const starved = short >= 1 ? Math.min(this.people, Math.max(1, Math.round(short * STARVED))) : 0;
-    if (starved) this.blame(this.why(plan, { harvested, lost: lost.food, weather }), starved);
+    this.harm = suffered(this.harm, this.blows(plan, { harvested, lost: lost.food, weather }));
+    if (starved) this.blame(causeOf(this.harm, short), starved);
+    // Con la despensa otra vez llena para todos, lo perdido ya no se echa de menos.
+    else if (this.stored >= 2 * this.people) this.harm = {};
     this.stored = Math.max(0, this.stored - this.people);
     this.people -= starved;
 
@@ -177,20 +183,13 @@ export class TribeGame {
     this.toll[cause] = (this.toll[cause] ?? 0) + deaths;
   }
 
-  /** La causa de un hambre: la que más raciones ha quitado. */
-  private why(plan: Plan, { harvested, lost, weather }: { harvested: number; lost: number; weather: Record<'gather' | 'fish' | 'farm', number> }): Cause {
+  /** Las raciones que ha quitado en esta estación cada cosa que no es el reparto. */
+  private blows(plan: Plan, { harvested, lost, weather }: { harvested: number; lost: number; weather: Record<'gather' | 'fish' | 'farm', number> }): Harm {
     const of = yields(this.site, this.eco, this.season);
     const calm = food(plan, of, weather);
     const fine = food(plan, of);
-    const pristine = food(plan, this.origin.yields[this.season]);
-    const blows: [Cause, number][] = [
-      [this.report!.greatFlood && this.season === 'rains' ? 'flood' : 'cyclone', calm - harvested + lost],
-      ['drought', fine - calm],
-      ['exhausted', pristine - fine],
-      // Lo que habría faltado aun con todo a favor: poca gente buscando comida.
-      ['allocation', this.people - pristine],
-    ];
-    return blows.reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+    const struck: Blow = this.report!.greatFlood && this.season === 'rains' ? 'flood' : 'cyclone';
+    return { [struck]: calm - harvested + lost, drought: fine - calm, exhausted: food(plan, this.origin.yields[this.season]) - fine };
   }
 
   private worst(): Cause {

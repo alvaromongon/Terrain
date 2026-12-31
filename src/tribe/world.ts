@@ -30,7 +30,7 @@ export interface Site {
   /** Celdas que se siembran, de la mejor a la peor, y lo fértil que es su tierra. */
   plots: number[];
   fertility: number;
-  /** Celdas de donde sale la madera, de la más cercana a la más lejana. */
+  /** Celdas de donde puede salir la madera, si tienen bosque, de la más cercana a la más lejana. */
   woods: number[];
   /** Parte de lo sembrado a la que llega una crecida excepcional. */
   flooded: number;
@@ -94,7 +94,7 @@ export function findSites(island: Island, eco: Ecosystem): Site[] {
     id,
     ...camp,
     woods: land
-      .filter((i) => eco.forest[i] > 0.3 && gap(i, camp.x, camp.y) <= WOOD_REACH * WOOD_REACH)
+      .filter((i) => gap(i, camp.x, camp.y) <= WOOD_REACH * WOOD_REACH)
       .sort((a, b) => gap(a, camp.x, camp.y) - gap(b, camp.x, camp.y) || a - b),
   }));
 }

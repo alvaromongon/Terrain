@@ -18,7 +18,7 @@ Cada año se decide dos veces, **antes de las lluvias** y **antes de la seca**, 
 |---|---|---|
 | Recolectar | Comida del bosque que rodea al poblado; en la seca, menos | Nada |
 | Pescar | Comida del arrecife cercano | Nada |
-| Cultivar | Comida según el suelo; un año seco la pierde, y en la seca solo da en las vegas | Una parcela por persona queda sin bosque y casi sin hierba |
+| Cultivar | Comida según el suelo; un año seco la pierde, y en la seca da mucho menos, algo más en las vegas | Una parcela por persona queda sin bosque y casi sin hierba |
 | Talar | Madera: cada persona tala 8 celdas (unas 20 ha) | El suelo queda al aire, la lluvia se lleva tierra a la laguna y, con los años, hay menos pesca |
 | Canoa | Labra la madera cortada: 3 celdas de bosque por persona y estación, 160 en total | Nada |
 
@@ -34,7 +34,7 @@ Cuanta más gente va a una tarea de comida, menos saca cada uno, con un tope que
 
 - **Se gana** al zarpar, en cuanto la canoa está terminada, hay al menos 15 personas y víveres para 2 raciones por persona.
 - **Se pierde** con menos de 6 personas, o si pasan 30 años sin zarpar.
-- Cada final guarda su causa principal. En un hambre, la que más raciones ha quitado: sequía, ciclón, crecida, isla agotada (bosque, pesca o suelo peor que al llegar) o reparto (poca gente buscando comida). El límite de 30 años es la causa «tiempo».
+- Cada final guarda su causa principal. En un hambre, la que más raciones ha quitado desde la última vez que hubo comida de sobra: sequía, ciclón, crecida, isla agotada (bosque, pesca o suelo peor que al llegar) o reparto (lo que ninguna de las otras explica). El límite de 30 años es la causa «tiempo».
 
 ## Lo que se puede leer y lo que no
 
