@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { hashSeed } from '../src/gen/random';
-import { quantities, run } from '../src/tribe/cli';
-import { b1, ISLANDS, playIsland, tally } from '../src/tribe/match';
+import { FIXED_PLANS } from '../src/tribe/bots';
+import { addRow, historyRow, quantities, report, run, say } from '../src/tribe/cli';
+import { b1, ISLANDS, playIsland, RESERVED, tally, type IslandResult, type Played } from '../src/tribe/match';
 
 const played = ['isla-3', 'isla-4'].flatMap((name) => playIsland(hashSeed(name), 5));
 
@@ -30,27 +31,76 @@ describe('los cinco bots', () => {
     expect(b1(tallies)).toBe(30);
   });
 
-  it('la orden dice victorias, causas de derrota, B1 y cuánto ha tardado', () => {
+  it('la orden juega y lo dice todo, con su margen y cuánto ha tardado', async () => {
     const lines: string[] = [];
-    run({ islands: 1, starts: 1 }, (line) => lines.push(line));
+    // Una isla pequeña y B3 mirando un año por delante: la orden de verdad tarda mucho más.
+    await run({ islands: 2, starts: 1, size: 256, hardStarts: 1, lookahead: 1 }, (line) => lines.push(line));
     const said = lines.join('\n');
-    expect(said).toMatch(/lector +gana \d\/1/);
-    expect(said).toMatch(/al azar +gana 0\/1 · pierde por \w+ 1/);
-    expect(said).toMatch(/B1: -?[\d.]+ puntos\nHa tardado \d+ s/);
+    expect(said).toMatch(/Reglas 1: 2 islas de ajuste, 1 inicios en cada una/);
+    expect(said).toMatch(/lector +gana \d\/2 · \d+ % \[\d+; \d+\]/);
+    for (const benchmark of ['B1', 'B2', 'B3', 'B4', 'Remontadas', 'recolectar', 'canoa']) expect(said).toContain(benchmark);
+    expect(said).toMatch(/Ha tardado \d+ s/);
+    expect(said).not.toContain('reservada');
   });
 
-  it('la orden no acepta cantidades imposibles', () => {
-    expect(() => run({ islands: 1, starts: -1 }, () => {})).toThrow();
-    expect(() => run({ islands: 0.5 }, () => {})).toThrow();
+  it('la orden no acepta cantidades imposibles', async () => {
+    await expect(run({ islands: 1, starts: -1 }, () => {})).rejects.toThrow();
+    await expect(run({ islands: 0.5 }, () => {})).rejects.toThrow();
   });
 
-  it('la orden rechaza lo que no es un número, en vez de jugar con lo de siempre', () => {
+  it('la orden rechaza lo que no es un número, en vez de jugar con lo de siempre', async () => {
     expect(quantities([])).toEqual({});
     expect(quantities(['3', '4'])).toEqual({ islands: 3, starts: 4 });
-    expect(() => run(quantities(['1', 'diez']), () => {})).toThrow('Islas e inicios son enteros mayores que cero');
+    await expect(run(quantities(['1', 'diez']), () => {})).rejects.toThrow('Islas e inicios son enteros mayores que cero');
   });
 
-  it('las islas de ajuste son 20 distintas', () => {
-    expect(new Set(ISLANDS.map(hashSeed)).size).toBe(20);
+  it('las reservadas y el historial se piden a propósito, y al historial solo va una medida completa', () => {
+    expect(quantities(['--reservadas'])).toEqual({ reserved: true });
+    expect(quantities(['--historial', 'Primera medida'])).toEqual({ change: 'Primera medida' });
+    expect(() => quantities(['--historial'])).toThrow();
+    expect(() => quantities(['--reservas'])).toThrow();
+    expect(() => quantities(['3', '--historial', 'algo'])).toThrow();
+  });
+
+  it('las islas de ajuste y las reservadas son 20 y 20, todas distintas', () => {
+    expect(ISLANDS).toHaveLength(20);
+    expect(RESERVED).toHaveLength(20);
+    expect(new Set([...ISLANDS, ...RESERVED].map(hashSeed)).size).toBe(40);
+  });
+
+  it('hay nueve planes fijos distintos para B2', () => {
+    expect(new Set(FIXED_PLANS.map((p) => p.name)).size).toBe(9);
+  });
+});
+
+describe('el informe y el historial', () => {
+  const game = (bot: string, won: boolean): Played => ({
+    bot, site: 'coast', end: { won, cause: won ? 'sailed' : 'time' }, years: 30, sent: [1, 1, 0, 0, 2], struck: bot === 'lector', states: [[0], [Number(won)], [0]],
+  });
+  const island: IslandResult = {
+    played: [game('al azar', false), game('a corto plazo', false), game('lector', true)],
+    plans: { 'mar en la costa': 1, 'campo en la vega': 0 },
+    hard: [{ hard: 1, years: 4 }],
+  };
+  const measured = report([island, island], { reserved: false, starts: 10 });
+
+  it('junta los benchmarks de todas las islas, cada uno con su margen', () => {
+    expect(measured.b1).toEqual({ value: 100, margin: [100, 100] });
+    expect(measured.b2).toEqual({ value: 100, margin: [100, 100] });
+    expect(measured.plan).toBe('mar en la costa');
+    expect(measured.b3).toEqual({ value: 25, margin: [25, 25] });
+    expect(measured.comebacks).toEqual({ value: 100, margin: [100, 100] });
+    expect(measured.usage[0]).toEqual({ task: 'recolectar', all: { value: 25, margin: [25, 25] }, won: { value: 25, margin: [25, 25] } });
+    expect(say(measured).join('\n')).toContain('B2: 100 % [100; 100] de las islas gana «mar en la costa»');
+  });
+
+  it('guarda una fila por versión de las reglas y juego de islas, y repetir la medida la sustituye', () => {
+    const doc = '# Marcador\n\n| Versión | Islas |\n|---|---|\n<!-- historial -->\n\nResto\n';
+    const first = addRow(doc, historyRow(measured, '2026-12-31', 'Primera medida'));
+    expect(first).toMatch(/\|---\|---\|\n\| 1 \| ajuste \| 2026-12-31 \| 100 \[100; 100\] \|.*\| Primera medida \|\n<!-- historial -->/);
+    expect(addRow(first, historyRow(measured, '2027-01-01', 'Otra vez'))).not.toContain('Primera medida');
+    const other = addRow(first, historyRow({ ...measured, reserved: true }, '2026-12-31', 'Primera medida'));
+    expect(other.match(/^\| 1 \|/gm)).toHaveLength(2);
+    expect(() => addRow('sin tabla', 'fila')).toThrow();
   });
 });

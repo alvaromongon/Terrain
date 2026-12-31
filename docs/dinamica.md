@@ -56,7 +56,7 @@ El código está en `src/play`: la isla y las reglas corren en un worker (`sessi
 
 ## Los bots
 
-`npm run bots` juega las 20 islas de ajuste desde 10 años de inicio distintos con cinco bots, y dice cuántas gana cada uno, por qué pierde, B1 (lo que gana el lector por encima del de corto plazo) y cuánto ha tardado. `npm run bots -- 3 4` juega solo 3 islas desde 4 inicios.
+Cómo se ejecutan, qué miden y qué ha salido en cada versión: [El marcador de los bots](marcador.md).
 
 | Bot | Cómo juega |
 |---|---|
