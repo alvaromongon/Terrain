@@ -20,8 +20,9 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 - **[A]** Un generador de islas realista (valles, ríos, montañas, climas), bonito pero rápido y jugable en la web. Sirve también para enseñar lo que Álvaro sabe hacer.
 - **[A]** Una tribu pequeña, tipo exploradores de la Polinesia, llega en barco a una isla y tiene que desarrollarse. Inspiración: la serie Civilization.
 - **[A]** La isla es un **micromundo** que cambia: mareas, volcanes, ríos de montaña que no siempre corren y que inundan terrenos que por eso no sirven para ciertas cosas.
-- **[P]** Lo que lo distingue: no luchas contra otra civilización, **aprendes a leer la isla**. Es finita y reacciona a lo que haces.
-- **[P]** Final: prosperar hasta construir una **gran canoa** y zarpar a la siguiente isla sin dejar la tuya arruinada.
+- **[OK]** Lo que lo distingue: no luchas contra otra civilización, **aprendes a leer la isla**. Es finita y reacciona a lo que haces.
+- **[OK]** La dinámica es **leer y apostar**: cada año lees las señales de la isla, repartes a tu gente y la isla responde. Spec: [Leer la isla y apostar](https://github.com/alvaromongon/Terrain/issues/59).
+- **[OK]** Final: construir una **gran canoa** y zarpar con gente y comida suficientes antes de agotar la isla.
 
 ## Decisiones que condicionan lo demás
 
@@ -41,7 +42,9 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 ## Qué es tener éxito
 
 - **[A]** **Simulador**: simular de manera fehaciente el ecosistema de una isla. Spec: [La isla viva](https://github.com/alvaromongon/Terrain/issues/16).
-- **[A]** **Juego**: que a las personas les guste jugar y quieran continuar; se mide por el tiempo de juego. No se busca vender ni hacer perder el tiempo, sino **enseñar**.
+- **[A]** **Juego**: que a las personas les guste jugar y quieran continuar. No se busca vender ni hacer perder el tiempo, sino **enseñar**.
+  - **[OK]** Se mide por si empiezan otra partida y si han aprendido algo. El tiempo de juego se anota, pero no decide solo.
+  - **[A]** Unos benchmarks dicen si cada cambio mejora: los bots y agentes filtran, y las personas deciden. Cuáles son y sus umbrales: [spec](https://github.com/alvaromongon/Terrain/issues/59).
 - **[A]** Para enganchar, apoyarse en las teorías probadas que explican el scroll infinito o las tragaperras.
 
 **[P]** Cómo llevarlo a la isla:
@@ -53,9 +56,9 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 | [Decidir por uno mismo y notar que se mejora](https://link.springer.com/content/pdf/10.1007%2Fs11031-006-9051-8.pdf): es lo que predice disfrutar de un juego y volver | Acertar con el sitio porque se ha entendido la isla |
 | Lo que queda a medias pide terminarse | Un bosque que vuelve, un campamento que espera su primera crecida |
 
-**[P]** Lo que no se copia, porque alarga el tiempo sin enseñar: premios por sorteo, rachas que se pierden por no entrar, avisos para que vuelvas y pantallas sin final. Los premios prometidos de antemano pueden incluso [quitar las ganas de hacer lo que ya gustaba](https://pubmed.ncbi.nlm.nih.gov/10589297/).
+**[OK]** Se toman lo incierto y el bucle, sin engaños. Lo que no se copia, porque alarga el tiempo sin enseñar: premios por sorteo, rachas que se pierden por no entrar, avisos para que vuelvas y pantallas sin final. Los premios prometidos de antemano pueden incluso [quitar las ganas de hacer lo que ya gustaba](https://pubmed.ncbi.nlm.nih.gov/10589297/).
 
-**[P]** El tiempo de juego se lee junto a si vuelven por su cuenta y si han aprendido algo: en un estudio con 38.000 jugadores, [importaba más por qué jugaban que cuánto](https://pmc.ncbi.nlm.nih.gov/articles/PMC9326284).
+**[P]** Por qué el tiempo no decide solo: en un estudio con 38.000 jugadores, [importaba más por qué jugaban que cuánto](https://pmc.ncbi.nlm.nih.gov/articles/PMC9326284).
 
 ## Regla de diseño para cada fenómeno
 
@@ -75,7 +78,8 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
 
 Reglas, tiempo, tribu, economía y final de partida.
 
-- **La llegada** (canoa, niebla, exploración, campamento y tiempo continuo): [spec](https://github.com/alvaromongon/Terrain/issues/2).
+- **La dinámica** (leer y apostar, con sus benchmarks): [spec](https://github.com/alvaromongon/Terrain/issues/59). Va primero.
+- **La llegada** (canoa, niebla, exploración, campamento y tiempo continuo): [spec](https://github.com/alvaromongon/Terrain/issues/2). Espera a la dinámica.
 - **Tribu [P]**: unas 20 personas y algunas semillas al llegar.
 - **El terreno decide [P]**: el lado húmedo da comida, el seco piedra, los ríos marcan dónde asentarse. Las crecidas dejan suelo fértil.
 - **Edificios [P]**: partir de los cuatro del original.
@@ -132,7 +136,7 @@ Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests
 
 ## Preguntas abiertas
 
-1. ¿Se gana solo con la gran canoa, o hay más finales? ¿Cómo se pierde?
+1. ¿Hay más finales que la gran canoa?
 2. ¿La siguiente isla continúa la partida (archipiélago) o es el final?
 3. ¿Los edificios se mantienen o se adaptan a la Polinesia? El tipi no lo es.
 
@@ -154,11 +158,11 @@ Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests
 
 ## Orden previsto del juego
 
-**[OK]** La isla viva va antes que la llegada de la canoa, que queda en espera.
+**[OK]** La isla viva va antes que el juego. **[A]** En el juego, primero la dinámica; después, las acciones y los tiempos; los gráficos, al final.
 
 1. Plantas, suelo y agua que evolucionan con los años y responden a una tala o un incendio.
 2. Animales con un papel en el ecosistema **[A]**: hechas las aves que siembran el bosque y los peces que cuidan el coral. Quedan como propuesta **[P]** las aves marinas que abonan la laguna, y las ratas que llegan con el hombre y acaban con ellas.
-3. Canoa, niebla y tiempo continuo: el primer momento jugable.
-4. Tribu: población, comida, madera y edificios.
-5. La gran canoa, con final de partida.
+3. La dinámica «leer y apostar», solo con reglas: gente, comida, madera y la gran canoa, probada con bots, agentes y personas.
+4. Llegada en canoa, niebla y tiempo continuo, ya sobre la isla en pantalla.
+5. Edificios y más acciones: solo lo que mejore algún benchmark.
 6. Erupciones.
