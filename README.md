@@ -25,6 +25,8 @@ La **huella** es un resumen guardado en `tests/fingerprints/` de los valores exa
 
 **Prueba de carga:** con `?carga` en la dirección se mide cuánto aguanta el equipo con hasta 20.000 personas y 4.000 casas de mentira, en un poblado, con la isla entera y en la selva de cerca, y lo que cuesta cada capa: suelo, plantas, mar, nubes y cielo (`src/scene/loadTest.ts`). No envía nada: el resultado se copia a mano.
 
+**Jugar una partida:** con `?partida` en la dirección se juega una partida entera con textos y botones, sin vista 3D: [La dinámica](docs/dinamica.md#en-la-web).
+
 ## Cómo se genera una isla
 
 1. **Forma y levantamiento** (`src/gen/island.ts`): ruido de gradiente deformado, a media resolución, más el escudo de los volcanes, si los hay (`src/gen/volcanoes.ts`). La semilla decide la clase de isla: 35 % con un volcán activo, que conserva el cono, el cráter y la lava; 40 % con calderas apagadas; 25 % sin volcán reconocible. Cuanto más vieja, más baja.

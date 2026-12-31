@@ -1,0 +1,23 @@
+/* La partida de `?partida`: una columna que se lee y se toca bien en un móvil. */
+html:has(body.partida), body.partida { height: auto; overflow: auto; background: var(--paper); }
+.partida main { max-width: 34rem; margin: 0 auto; padding: 16px 16px max(24px, env(safe-area-inset-bottom)); }
+.partida h1 { margin-bottom: 4px; }
+.partida h2 { font-size: 18px; margin: 20px 0 8px; }
+.partida p { margin: 8px 0; }
+.partida ul { padding-left: 18px; margin: 8px 0; }
+.partida button { min-height: 44px; height: auto; touch-action: manipulation; }
+.partida section > button { width: 100%; margin-top: 8px; white-space: normal; }
+.partida .card, .partida .report { background: #fff; border-radius: 10px; padding: 0 12px 12px; margin-top: 16px; }
+.partida .card h2, .partida .report h2 { padding-top: 12px; margin-top: 0; }
+.partida .status { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; text-align: center; }
+.partida .status div { display: flex; flex-direction: column-reverse; justify-content: flex-end; background: #e6dcc2; border-radius: 8px; padding: 6px 2px; }
+.partida .status dt { font-size: 12px; }
+.partida .status dd { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.partida .tasks { list-style: none; padding: 0; }
+.partida .tasks li { padding: 10px 0; border-top: 1px solid #d8ceb2; }
+.partida .tasks small { display: block; font-size: 13px; }
+.partida .stepper { display: grid; grid-template-columns: repeat(2, 1fr) 1.2fr repeat(2, 1fr); gap: 6px; align-items: center; margin-top: 6px; }
+.partida .stepper button { padding: 0; }
+.partida output { text-align: center; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.partida textarea { width: 100%; font: 12px/1.4 ui-monospace, monospace; padding: 8px; }
+.partida main[aria-busy=true] button { opacity: .55; cursor: progress; }

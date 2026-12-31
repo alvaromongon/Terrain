@@ -44,6 +44,16 @@ Cuanta más gente va a una tarea de comida, menos saca cada uno, con un tope que
 
 **Ir bien** es tener al menos 16 personas y comida para una estación. A una partida que va bien, un solo golpe no la acaba, y el golpe por sí solo no deja a nadie por debajo de quienes hacen falta para seguir.
 
+## En la web
+
+Con `?partida` en la dirección (<https://alvaromongon.github.io/Terrain/?partida>) se juega una partida con textos y botones, sin dibujos, con las mismas reglas de `src/tribe` que usan los bots. Antes de decidir se ve lo mismo que ven ellos; después, lo que ha pasado y por qué. Cada año acaba en una pantalla donde parar.
+
+La isla es al azar y cada partida nueva usa otra; con `?partida#semilla`, la primera es la de esa semilla. La partida empieza siempre en el primer año de inicio válido de la isla, el primero que juegan los bots. No se guarda: al recargar se pierde.
+
+Al acabar se copia un resumen para enviarlo: versión de las reglas (`reglas`), semilla numérica de la isla (`isla`), año de inicio (`inicio`), sitio (`sitio`), decisiones (`decisiones`, cada una con la gente en recolectar, pescar, cultivar, talar y canoa), final (`final`), años jugados (`años`) y tiempo desde que la isla estuvo lista (`minutos`). No lleva datos personales. `replay` (`src/play/summary.ts`) repite la partida a partir de él.
+
+El código está en `src/play`: la isla y las reglas corren en un worker (`session.ts`), y lo que se ve en cada momento (`play.ts`, `render.ts`) no toca la pantalla, que es cosa de `page.ts`.
+
 ## Los bots
 
 `npm run bots` juega las 20 islas de ajuste desde 10 años de inicio distintos con cinco bots, y dice cuántas gana cada uno, por qué pierde, B1 (lo que gana el lector por encima del de corto plazo) y cuánto ha tardado. `npm run bots -- 3 4` juega solo 3 islas desde 4 inicios.
