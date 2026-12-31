@@ -69,6 +69,16 @@ describe('una partida', () => {
     expect(() => game.decide(idle())).toThrow();
   });
 
+  it('una sequía que ya explicó un hambre no explica también las siguientes', () => {
+    const game = new TribeGame(worlds[0], 'valley');
+    // Solo diez buscan comida, así que falta casi siempre por el reparto, con algún año seco de por medio.
+    while (!game.end) {
+      const fish = Math.min(6, game.view().people);
+      game.decide(plan({ fish, farm: Math.min(4, game.view().people - fish) }));
+    }
+    expect(game.end).toEqual({ won: false, cause: 'allocation' });
+  });
+
   it('talar quita bosque y da madera, y la canoa se hace con ella', () => {
     const game = new TribeGame(worlds[0], 'valley');
     const woods = game.view().woods;

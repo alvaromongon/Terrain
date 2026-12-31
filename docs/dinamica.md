@@ -34,7 +34,7 @@ Cuanta más gente va a una tarea de comida, menos saca cada uno, con un tope que
 
 - **Se gana** al zarpar, en cuanto la canoa está terminada, hay al menos 15 personas y víveres para 2 raciones por persona.
 - **Se pierde** con menos de 6 personas, o si pasan 30 años sin zarpar.
-- Cada final guarda su causa principal. En un hambre, la que más raciones ha quitado desde la última vez que hubo comida de sobra: sequía, ciclón, crecida, isla agotada (bosque, pesca o suelo peor que al llegar) o reparto (lo que ninguna de las otras explica). El límite de 30 años es la causa «tiempo».
+- Cada final guarda su causa principal. En un hambre, la que más raciones ha quitado desde la última vez que hubo comida de sobra, sin volver a contar las que ya explicaron un hambre anterior: sequía, ciclón, crecida, isla agotada (bosque, pesca o suelo peor que al llegar) o reparto (lo que ninguna de las otras explica). El límite de 30 años es la causa «tiempo».
 
 ## Lo que se puede leer y lo que no
 

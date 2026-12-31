@@ -1,6 +1,6 @@
 import type { Signal } from '../gen/climate';
 import type { Asked, Ecosystem, Year } from '../gen/ecosystem';
-import { causeOf, suffered, type Blow, type Harm } from './famine';
+import { causeOf, suffered, unaccounted, type Blow, type Harm } from './famine';
 import {
   BIRTHS, BUILT, CANOE_WOOD, CYCLONE, FELLED, GREAT_FLOOD, HORIZON, KEPT, MIN_PEOPLE, SAIL, START, STARVED, TASKS, type Plan, type Season,
 } from './rules';
@@ -70,7 +70,7 @@ export class TribeGame {
   private readonly origin: { forest: number; fish: number; yields: Record<Season, Yields> };
   /** Muertes por cada causa: la mayor es la causa de la derrota. */
   private readonly toll: Partial<Record<Cause, number>> = {};
-  /** Las raciones que cada golpe ha quitado desde la última vez que la despensa dio para todos. */
+  /** Las raciones que cada golpe ha quitado y ningún hambre ha contado aún, desde la última vez que la despensa dio para todos. */
   private harm: Harm = {};
   end: End | null = null;
 
@@ -159,6 +159,7 @@ export class TribeGame {
     if (starved) this.blame(causeOf(this.harm, short), starved);
     // Con la despensa otra vez llena para todos, lo perdido ya no se echa de menos.
     else if (this.stored >= 2 * this.people) this.harm = {};
+    this.harm = unaccounted(this.harm, short);
     this.stored = Math.max(0, this.stored - this.people);
     this.people -= starved;
 
