@@ -38,6 +38,8 @@ Se revisaron una sola vez, el 2027-01-01, con la primera medida, y ya no cambian
 - **B3** pedía el 50 %, pero según los márgenes que se elijan sale entre casi 0 % y el 32 % (medido una vez en las islas de ajuste, con las partidas del primer inicio).
 - **B4** pedía acertar el 75 % como mucho. Cuando se gana la mitad de las partidas, es lo mismo que adivinar el 50 % de lo que queda.
 
+Con las fórmulas anteriores, la versión 1 daba en las islas de ajuste / reservadas: B1 34 / 60, B2 0 / 5 y B4 93 / 88. Esas cifras no se pueden comparar con las del historial.
+
 ### Qué es una receta
 
 Una persona que no lee la isla: elige un sitio, pone siempre 4, 7 o 10 personas en la canoa hasta acabarla y manda al resto donde más comida dé un año normal. No mira la lluvia ni los alisios. **Si alguien encuentra jugando otra que gane siempre, se añade a `PLANS`** (`src/tribe/bots.ts`).
@@ -69,6 +71,6 @@ Una fila por versión de las reglas (`RULES_VERSION`) y juego de islas; volver a
 
 | Versión | Islas | Fecha | B1 | B2 | B3 | B4 | Remontadas | Gana el lector (%) | Uso de las tareas | Qué se cambió |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | ajuste | 2026-12-31 | 34 [19; 51] | 0 [0; 0] | 3 [1; 5] | 93 [85; 100] | 24 [6; 43] | 34 [19; 51] | recolectar 14 [12; 16] / 0 [0; 1]<br>pescar 32 [26; 38] / 54 [49; 57]<br>cultivar 37 [32; 43] / 22 [18; 27]<br>talar 5 [4; 5] / 7 [6; 8]<br>canoa 11 [10; 13] / 17 [15; 20] | Primera medida |
-| 1 | reservadas | 2026-12-31 | 60 [42; 77] | 5 [0; 15] campo en la vega | 6 [3; 10] | 88 [77; 97] | 34 [10; 55] | 60 [42; 77] | recolectar 15 [13; 17] / 1 [0; 1]<br>pescar 34 [28; 40] / 52 [47; 56]<br>cultivar 33 [27; 38] / 26 [22; 29]<br>talar 6 [5; 6] / 6 [6; 7]<br>canoa 13 [12; 15] / 16 [15; 17] | Primera medida |
+| 1 | ajuste | 2027-01-01 | -55 [-72; -38] 10 a la canoa en la costa | 95 [85; 100] 10 a la canoa en la costa | 3 [1; 5] | 79 [45; 100] | 24 [6; 43] | 34 [19; 51] | recolectar 14 [12; 16] / 0 [0; 1]<br>pescar 32 [26; 38] / 54 [49; 57]<br>cultivar 37 [32; 43] / 22 [18; 27]<br>talar 5 [4; 5] / 7 [6; 8]<br>canoa 11 [10; 13] / 17 [15; 20] | Mismas reglas, medidas de otra forma: recetas en B1 y B2, B4 por encima del final más común |
+| 1 | reservadas | 2027-01-01 | -39 [-57; -23] 10 a la canoa en la costa | 100 [100; 100] 10 a la canoa en la costa | 6 [3; 10] | 69 [42; 89] | 34 [10; 55] | 60 [42; 77] | recolectar 15 [13; 17] / 1 [0; 1]<br>pescar 34 [28; 40] / 52 [47; 56]<br>cultivar 33 [27; 38] / 26 [22; 29]<br>talar 6 [5; 6] / 6 [6; 7]<br>canoa 13 [12; 15] / 16 [15; 17] | Mismas reglas, medidas de otra forma: recetas en B1 y B2, B4 por encima del final más común |
 <!-- historial -->
