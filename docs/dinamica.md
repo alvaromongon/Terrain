@@ -2,6 +2,8 @@
 
 Las reglas de la partida, tal como están en `src/tribe` (versión 1). Los números viven en `src/tribe/rules.ts`; lo que rinde cada tarea, en `src/tribe/yields.ts`. Son una primera propuesta sin ajustar.
 
+La próxima versión cambia la premisa: unos náufragos con hambre y una canoa dañada. Sus relaciones y números están en [Las relaciones del juego](relaciones.md), y estas reglas todavía no los usan.
+
 ## La partida
 
 Una tribu de 20 personas con 30 raciones llega a una isla donde nadie ha vivido y elige uno de tres sitios, sacados del terreno de esa isla:
