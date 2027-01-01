@@ -18,11 +18,11 @@ Cuando una idea se convierte en trabajo, pasa a un issue y aquí queda solo el e
   - **[P]** También trae ratas, cerdos y perros, que cazan y crían por su cuenta. En Fiyi y Tonga, los primeros pobladores [comían peces, tortugas, lagartos y aves](https://pmc.ncbi.nlm.nih.gov/articles/PMC122582/), y varias especies se extinguieron.
 - **[A]** Realismo e información van juntos: si se explica de forma inteligente, quien juega lo entiende y además aprende.
 - **[A]** Un generador de islas realista (valles, ríos, montañas, climas), bonito pero rápido y jugable en la web. Sirve también para enseñar lo que Álvaro sabe hacer.
-- **[A]** Una tribu pequeña, tipo exploradores de la Polinesia, llega en barco a una isla y tiene que desarrollarse. Inspiración: la serie Civilization.
+- **[A]** Unos pocos náufragos de la Polinesia, perdidos de su grupo, llegan a una isla con hambre y una canoa dañada. Tienen que desarrollarse y ser capaces de salir. Usar las cosas las gasta: se arreglan o se aprovechan ([relaciones](relaciones.md)). Inspiración: la serie Civilization.
 - **[A]** La isla es un **micromundo** que cambia: mareas, volcanes, ríos de montaña que no siempre corren y que inundan terrenos que por eso no sirven para ciertas cosas.
 - **[OK]** Lo que lo distingue: no luchas contra otra civilización, **aprendes a leer la isla**. Es finita y reacciona a lo que haces.
 - **[OK]** La dinámica es **leer y apostar**: cada año lees las señales de la isla, repartes a tu gente y la isla responde. Spec: [Leer la isla y apostar](https://github.com/alvaromongon/Terrain/issues/59).
-- **[OK]** Final: construir una **gran canoa** y zarpar con gente y comida suficientes antes de agotar la isla.
+- **[OK]** Final: zarpar con una tripulación y víveres en una canoa en buen estado, arreglando la que se trajo o haciendo otra.
 
 ## Decisiones que condicionan lo demás
 
@@ -136,7 +136,7 @@ Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests
 
 ## Preguntas abiertas
 
-1. ¿Hay más finales que la gran canoa?
+1. ¿Hay más finales que salir en canoa?
 2. ¿La siguiente isla continúa la partida (archipiélago) o es el final?
 3. ¿Los edificios se mantienen o se adaptan a la Polinesia? El tipi no lo es.
 
@@ -162,7 +162,7 @@ Lo que sostiene al resto: rendimiento, guardado de partidas, publicación, tests
 
 1. Plantas, suelo y agua que evolucionan con los años y responden a una tala o un incendio.
 2. Animales con un papel en el ecosistema **[A]**: hechas las aves que siembran el bosque y los peces que cuidan el coral. Quedan como propuesta **[P]** las aves marinas que abonan la laguna, y las ratas que llegan con el hombre y acaban con ellas.
-3. La dinámica «leer y apostar», solo con reglas: gente, comida, madera y la gran canoa, probada con bots, agentes y personas.
+3. La dinámica «leer y apostar», solo con reglas: gente, comida, material, refugio y canoa, probada con bots, agentes y personas.
 4. Llegada en canoa, niebla y tiempo continuo, ya sobre la isla en pantalla.
 5. Edificios y más acciones: solo lo que mejore algún benchmark.
 6. Erupciones.
