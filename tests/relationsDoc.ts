@@ -1,4 +1,4 @@
-import { MEASURES, RELATIONS, THINGS, type Measure, type Relation, type Thing, type ThingId } from './relations';
+import { MEASURES, RELATIONS, THINGS, type Measure, type Relation, type Thing, type ThingId } from '../src/tribe/relations';
 
 const WEARS = { use: 'por salida', season: 'por estación', cyclone: 'con un ciclón fuerte', flood: 'con una crecida excepcional' } as const;
 

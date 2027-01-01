@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { problems, RELATIONS, THINGS, type Relation, type Thing, type ThingId } from '../src/tribe/relations';
-import { relationsDoc } from '../src/tribe/relationsDoc';
+import { relationsDoc } from './relationsDoc';
 
 const without = (drop: (r: Relation) => boolean) => RELATIONS.filter((r) => !drop(r));
 const changed = (pick: (r: Relation) => boolean, change: Partial<Relation>) => RELATIONS.map((r) => (pick(r) ? { ...r, ...change } : r));
