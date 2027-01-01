@@ -109,8 +109,28 @@ const SHARES: Record<string, [Shares, Shares]> = {
 
 export const fixedPlan: Bot = fixed('de plan fijo', 'coast', ...SHARES.mar);
 
-/** Los planes fijos de B2: cada reparto en cada sitio. */
-export const FIXED_PLANS: readonly Bot[] = SITES.flatMap((site) => Object.entries(SHARES).map(([name, shares]) => fixed(`${name} en ${SITE_NAMES[site]}`, site, ...shares)));
+/** Cada reparto fijo en cada sitio. */
+const FIXED_PLANS: readonly Bot[] = SITES.flatMap((site) => Object.entries(SHARES).map(([name, shares]) => fixed(`${name} en ${SITE_NAMES[site]}`, site, ...shares)));
+
+/**
+ * Una receta: siempre la misma gente en la canoa hasta acabarla y el resto donde más comida dé un año normal.
+ * No mira la lluvia, los alisios ni cómo está la isla.
+ */
+export function recipe(site: SiteId, hands: number): Bot {
+  return {
+    name: `${hands} a la canoa en ${SITE_NAMES[site]}`,
+    site: () => site,
+    plan(view) {
+      const busy = view.canoe >= 1 - 1e-9 ? 0 : Math.min(hands, view.people);
+      const needed = (1 - view.canoe) * CANOE_WOOD - view.wood;
+      const fell = busy && needed > 0 && view.wood < busy * BUILT ? Math.min(Math.ceil(busy * 0.3), Math.ceil(needed / FELLED)) : 0;
+      return { ...feed({ ...view, people: view.people - busy }, Infinity).plan, fell, build: busy - fell };
+    },
+  };
+}
+
+/** Las estrategias sin leer la isla de B1 y B2: los repartos fijos y las recetas. Si alguien encuentra otra que gane, va aquí. */
+export const PLANS: readonly Bot[] = [...FIXED_PLANS, ...SITES.flatMap((site) => [4, 7, 10].map((hands) => recipe(site, hands)))];
 
 /** Lee la isla: guarda de más si los alisios aflojan, no siembra lo que la seca va a perder y deja el bosque si la pesca baja. */
 export const reader: Bot = {

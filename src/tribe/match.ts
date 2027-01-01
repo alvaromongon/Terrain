@@ -1,5 +1,5 @@
 import { hardYear, snapshot, weigh } from './benchmarks';
-import { bots, FIXED_PLANS, reader, type Bot } from './bots';
+import { bots, PLANS, reader, type Bot } from './bots';
 import { hashSeed } from '../gen/random';
 import { TribeGame, type End, type View } from './game';
 import { DOING_WELL, TASKS } from './rules';
@@ -64,7 +64,7 @@ export function playHard(world: World, lookahead?: number): { hard: number; year
 export interface IslandResult {
   /** Los cinco bots. */
   played: Played[];
-  /** Victorias de cada plan fijo. */
+  /** Victorias de cada reparto fijo y cada receta (`PLANS`). */
   plans: Record<string, number>;
   /** Años con decisión difícil en las partidas del lector miradas para B3. */
   hard: { hard: number; years: number }[];
@@ -95,11 +95,11 @@ export function playIsland(seed: number, starts: number, size = SIZE): Played[] 
 
 export function measureIsland(name: string, { starts, size = SIZE, hardStarts = 2, lookahead }: IslandOptions): IslandResult {
   const seed = hashSeed(name);
-  const result: IslandResult = { played: [], plans: Object.fromEntries(FIXED_PLANS.map((p) => [p.name, 0])), hard: [] };
+  const result: IslandResult = { played: [], plans: Object.fromEntries(PLANS.map((p) => [p.name, 0])), hard: [] };
   let k = 0;
   for (const [year, world] of openings(seed, starts, size)) {
     result.played.push(...bots(seed + year).map((bot) => play(world, bot)));
-    for (const plan of FIXED_PLANS) result.plans[plan.name] += Number(play(world, plan).end.won);
+    for (const plan of PLANS) result.plans[plan.name] += Number(play(world, plan).end.won);
     if (k++ < hardStarts) result.hard.push(playHard(world, lookahead));
   }
   return result;
@@ -125,11 +125,16 @@ export function tally(played: Played[]): Tally[] {
   return [...found.values()];
 }
 
-/** B1: partidas que gana el lector menos las que gana el de corto plazo, en puntos. */
-export function b1(tallies: Tally[]): number {
-  const rate = (name: string) => {
-    const t = tallies.find((entry) => entry.bot === name)!;
-    return (100 * t.wins) / t.games;
-  };
-  return rate('lector') - rate('a corto plazo');
+/**
+ * B1: partidas que gana el lector menos las de la mejor estrategia que no lee la isla, en puntos, y cuál es.
+ * `plans` son victorias por plan, en tantas partidas como el lector. El azar no cuenta: no es una estrategia.
+ */
+export function b1(tallies: Tally[], plans: Record<string, number>): { points: number; rival: string } {
+  const reading = tallies.find((t) => t.bot === reader.name)!;
+  const rivals = [
+    ...tallies.filter((t) => t !== reading && t.bot !== 'al azar').map((t) => ({ name: t.bot, rate: (100 * t.wins) / t.games })),
+    ...Object.entries(plans).map(([name, wins]) => ({ name, rate: (100 * wins) / reading.games })),
+  ];
+  const best = rivals.reduce((a, b) => (b.rate > a.rate ? b : a));
+  return { points: (100 * reading.wins) / reading.games - best.rate, rival: best.name };
 }
