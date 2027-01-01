@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { b2, b3, b4, comebacks, hardYear, interval, usage, type Option } from '../src/tribe/benchmarks';
+import { b2, b3, b4, beyond, comebacks, hardYear, interval, usage, type Option } from '../src/tribe/benchmarks';
 import type { Played } from '../src/tribe/match';
 
 const game = (some: Partial<Played> = {}): Played => ({
@@ -62,6 +62,22 @@ describe('B4: se acierta el final mirando a la mitad', () => {
 
   it('con una sola isla no hay con qué aprender', () => {
     expect(b4([[winner(0.8)]])).toEqual([{ hits: 0, games: 0, common: 0 }]);
+  });
+});
+
+describe('B4: lo que se adivina por encima del final más común', () => {
+  it('es la parte de lo que ese no acertaría', () => {
+    // De 10, el más común acierta 6: de los otros 4 se adivinan 3.
+    expect(beyond([{ hits: 9, games: 10, common: 6 }])).toBe(75);
+    expect(beyond([{ hits: 4, games: 5, common: 3 }, { hits: 5, games: 5, common: 3 }])).toBe(75);
+    // Con la mitad de victorias, el 50 % es el antiguo 75 % de aciertos.
+    expect(beyond([{ hits: 75, games: 100, common: 50 }])).toBe(50);
+  });
+
+  it('acertar menos que el más común cuenta como no adivinar nada, y si siempre acaba igual no hay qué adivinar', () => {
+    expect(beyond([{ hits: 5, games: 10, common: 6 }])).toBe(0);
+    expect(beyond([{ hits: 10, games: 10, common: 10 }])).toBeNull();
+    expect(beyond([])).toBeNull();
   });
 });
 

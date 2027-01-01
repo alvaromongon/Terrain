@@ -4,6 +4,17 @@ import type { TribeGame, View } from './game';
 import type { Played } from './match';
 import { CANOE_WOOD, idle, SAIL, START, TASKS, type Plan } from './rules';
 
+/** Los umbrales de la spec, revisados una sola vez con la primera medida: ya no cambian. B3 se anota sin umbral. */
+export const THRESHOLDS = {
+  /** Puntos que el lector saca, como poco, a la mejor estrategia que no lee la isla. */
+  b1: 15,
+  /** Parte de las islas en que manda, como mucho, el mismo plan. */
+  b2: 40,
+  /** Parte que se adivina, como mucho, por encima del final más común, y lo que tiene que ganar el lector para que valga. */
+  b4: 50,
+  b4Wins: [30, 80],
+} as const;
+
 /** B2: el plan fijo que gana (o empata en cabeza) en más islas, y en qué parte de ellas. `islands` son victorias por plan. */
 export function b2(islands: Record<string, number>[]): { plan: string | null; share: number } {
   const led = new Map<string, number>();
@@ -119,6 +130,13 @@ export function b4(islands: Played[][]): { hits: number; games: number; common: 
     }
     return found;
   });
+}
+
+/** De los finales que no acertaría decir siempre el más común, qué parte adivina B4, en puntos. */
+export function beyond(islands: { hits: number; games: number; common: number }[]): number | null {
+  const sum = (key: 'hits' | 'games' | 'common') => islands.reduce((a, g) => a + g[key], 0);
+  const open = sum('games') - sum('common');
+  return open > 0 ? Math.max(0, (100 * (sum('hits') - sum('common'))) / open) : null;
 }
 
 /** De las partidas que iban bien cuando llegó un golpe sin aviso, cuántas acaban ganando. */

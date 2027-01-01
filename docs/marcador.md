@@ -22,12 +22,25 @@ Las 20 islas reservadas (`reservada-1` a `reservada-20`) son siempre las mismas.
 | Número | Fórmula | Cómo se lee |
 |---|---|---|
 | Gana | Partidas ganadas entre jugadas, de cada bot, y las causas de las derrotas | El contexto de los demás |
-| B1, aprender sirve | % de partidas que gana el lector − % que gana el de corto plazo, en puntos | Pasa con 30 o más |
-| B2, ningún plan manda | Se juegan 9 planes fijos (los repartos «mar», «campo» y «prisa» de `src/tribe/bots.ts` en cada uno de los tres sitios). En cada isla manda el que más gana; si empatan en cabeza, mandan todos, y si ninguno gana, ninguno. B2 es el % de islas del plan que manda en más | Pasa con 40 % como mucho. Un 0 % quiere decir que ningún plan fijo gana nada: pasa, pero no dice nada |
-| B3, decisiones difíciles | % de años con decisión difícil (abajo) | Pasa con 50 % o más |
-| B4, tensión | % de finales acertados mirando la partida a la mitad (abajo) | Pasa con 75 % como mucho. Se lee junto a lo que se acertaría diciendo siempre el final más común: si casi todas acaban igual, acertar es fácil |
+| B1, aprender sirve | % de partidas que gana el lector − % que gana la mejor estrategia que no lee la isla, en puntos. Compiten el de corto plazo, el prudente, el de plan fijo, los nueve repartos fijos y las nueve recetas; el azar, no | Pasa con 15 o más, si además el margen no baja de 0 |
+| B2, ningún plan manda | Se juegan 18 planes: los repartos «mar», «campo» y «prisa» en cada sitio, y las recetas (abajo). En cada isla manda el que más gana; si empatan en cabeza, mandan todos, y si ninguno gana, ninguno. B2 es el % de islas del plan que manda en más | Pasa con 40 % como mucho |
+| B3, decisiones difíciles | % de años con decisión difícil (abajo) | Sin umbral: se anota hasta compararla con partidas de personas |
+| B4, tensión | Mirando la partida a la mitad (abajo), de los finales que no acertaría decir siempre el más común, % que se adivina | Pasa con 50 % como mucho. Solo vale si el lector gana entre el 30 % y el 80 %: fuera de ahí casi todas acaban igual |
 | Remontadas | De las partidas en que un ciclón o una crecida excepcional llegó cuando iba bien (al menos 16 personas y comida para una estación), % que acaban ganadas. Sin el bot al azar | Sin umbral |
 | Uso de las tareas | De cada 100 personas enviadas a alguna tarea, cuántas van a cada una, en todas las partidas y en las ganadas. Sin el bot al azar | Sin umbral. Una tarea que nadie elige sobra; una que siempre está al ganar manda demasiado |
+
+### De dónde salen los umbrales
+
+Se revisaron una sola vez, el 2027-01-01, con la primera medida, y ya no cambian. Están en `THRESHOLDS` (`src/tribe/benchmarks.ts`).
+
+- **B1** comparaba con el bot de corto plazo, que no gana nunca, y pedía 30 puntos. Los 15 frente a un rival mucho más fuerte son una estimación.
+- **B2** solo probaba los nueve repartos fijos, y por eso no vio que una receta ganaba casi siempre.
+- **B3** pedía el 50 %, pero según los márgenes que se elijan sale entre casi 0 % y el 32 % (medido una vez en las islas de ajuste, con las partidas del primer inicio).
+- **B4** pedía acertar el 75 % como mucho. Cuando se gana la mitad de las partidas, es lo mismo que adivinar el 50 % de lo que queda.
+
+### Qué es una receta
+
+Una persona que no lee la isla: elige un sitio, pone siempre 4, 7 o 10 personas en la canoa hasta acabarla y manda al resto donde más comida dé un año normal. No mira la lluvia ni los alisios. **Si alguien encuentra jugando otra que gane siempre, se añade a `PLANS`** (`src/tribe/bots.ts`).
 
 ### B3, qué es una decisión difícil
 
@@ -52,7 +65,7 @@ Es una cota por abajo de lo que se puede adivinar: otro método podría acertar 
 
 ## Historial
 
-Una fila por versión de las reglas (`RULES_VERSION`) y juego de islas; volver a medir la misma versión sustituye su fila. Las cifras, como arriba: valor y margen. En B2 va además el plan que manda, y en el uso, cada tarea en todas las partidas / en las ganadas.
+Una fila por versión de las reglas (`RULES_VERSION`) y juego de islas; volver a medir la misma versión sustituye su fila. Las cifras, como arriba: valor y margen. En B1 va además la mejor estrategia sin leer la isla; en B2, el plan que manda, y en el uso, cada tarea en todas las partidas / en las ganadas.
 
 | Versión | Islas | Fecha | B1 | B2 | B3 | B4 | Remontadas | Gana el lector (%) | Uso de las tareas | Qué se cambió |
 |---|---|---|---|---|---|---|---|---|---|---|

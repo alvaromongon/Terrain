@@ -1,5 +1,5 @@
 /** Lo que hace `npm run bots`, sin tocar ficheros ni procesadores: eso es de `scripts/bots.mjs`. */
-import { b2, b3, b4, comebacks, interval, usage } from './benchmarks';
+import { b2, b3, b4, beyond, comebacks, interval, THRESHOLDS, usage } from './benchmarks';
 import { b1, ISLANDS, measureIsland, RESERVED, tally, type IslandOptions, type IslandResult, type Tally } from './match';
 import { RULES_VERSION, TASKS } from './rules';
 
@@ -28,11 +28,16 @@ export interface Report {
   starts: number;
   bots: (Tally & { rate: Measure })[];
   b1: Measure;
+  /** La mejor estrategia que no lee la isla. */
+  rival: string;
   b2: Measure;
   plan: string | null;
   b3: Measure | null;
+  /** Lo que B4 adivina por encima del final más común. */
   b4: Measure | null;
-  /** Lo que acertaría B4 diciendo siempre el final más común. */
+  /** Los finales que acierta. */
+  hits: Measure | null;
+  /** Lo que acertaría diciendo siempre el final más común. */
   usual: Measure | null;
   comebacks: Measure | null;
   struck: number;
@@ -63,6 +68,12 @@ export function report(results: IslandResult[], { reserved, starts }: { reserved
   const guesses = b4(results.map((i) => i.played.filter((g) => g.bot === READER)));
   const hits = (key: 'hits' | 'common') => (picked: typeof guesses) =>
     share(picked.reduce((a, g) => a + g[key], 0), picked.reduce((a, g) => a + g.games, 0));
+  const wins = (picked: IslandResult[]) => {
+    const all: Record<string, number> = {};
+    for (const { plans } of picked) for (const [plan, n] of Object.entries(plans)) all[plan] = (all[plan] ?? 0) + n;
+    return all;
+  };
+  const first = (picked: IslandResult[]) => b1(tally(games(picked)), wins(picked));
   const saved = (picked: IslandResult[]) => {
     const found = comebacks(thinking(picked));
     return share(found.saved, found.struck);
@@ -72,11 +83,13 @@ export function report(results: IslandResult[], { reserved, starts }: { reserved
     islands: results.length,
     starts,
     bots,
-    b1: measure(results, (picked) => b1(tally(games(picked))))!,
+    b1: measure(results, (picked) => first(picked).points)!,
+    rival: first(results).rival,
     b2: measure(results, (picked) => b2(picked.map((i) => i.plans)).share)!,
     plan: b2(results.map((i) => i.plans)).plan,
     b3: measure(results, (picked) => b3(picked.flatMap((i) => i.hard))),
-    b4: measure(guesses, hits('hits')),
+    b4: measure(guesses, beyond),
+    hits: measure(guesses, hits('hits')),
     usual: measure(guesses, hits('common')),
     comebacks: measure(results, saved),
     struck: comebacks(thinking(results)).struck,
@@ -93,7 +106,22 @@ const range = (m: Measure) => `[${whole(m.margin[0])}; ${whole(m.margin[1])}]`;
 const points = (m: Measure | null) => (m ? `${whole(m.value)} ${range(m)}` : 'sin datos');
 const percent = (m: Measure | null) => (m ? `${whole(m.value)} % ${range(m)}` : 'sin datos');
 
+export type Verdict = 'pasa' | 'no pasa' | 'no vale';
+
+/** Qué medidas llegan a su umbral. B3 no tiene. */
+export function verdicts({ b1: first, b2: second, b4: fourth, bots }: Pick<Report, 'b1' | 'b2' | 'b4' | 'bots'>): Record<'B1' | 'B2' | 'B4', Verdict> {
+  const say = (good: boolean): Verdict => (good ? 'pasa' : 'no pasa');
+  const wins = bots.find((b) => b.bot === READER)!.rate.value;
+  const [low, high] = THRESHOLDS.b4Wins;
+  return {
+    B1: say(first.value >= THRESHOLDS.b1 && first.margin[0] > 0),
+    B2: say(second.value <= THRESHOLDS.b2),
+    B4: fourth && wins >= low && wins <= high ? say(fourth.value <= THRESHOLDS.b4) : 'no vale',
+  };
+}
+
 export function say(r: Report): string[] {
+  const pass = verdicts(r);
   const lines = [`\nReglas ${RULES_VERSION}: ${r.islands} islas ${r.reserved ? 'reservadas' : 'de ajuste'}, ${r.starts} inicios en cada una`];
   lines.push('Entre corchetes, el margen de error (90 %).\n');
   for (const { bot, games, wins, losses, rate } of r.bots) {
@@ -101,10 +129,10 @@ export function say(r: Report): string[] {
     lines.push(`${bot.padEnd(14)} gana ${wins}/${games} · ${percent(rate)}${why ? ` · pierde por ${why}` : ''}`);
   }
   lines.push(
-    `\nB1: ${points(r.b1)} puntos (pasa con 30 o más)`,
-    `B2: ${percent(r.b2)} de las islas gana «${r.plan ?? 'ninguno'}» (pasa con 40 % como mucho)`,
-    `B3: ${percent(r.b3)} de los años, decisión difícil (pasa con 50 % o más)`,
-    `B4: ${percent(r.b4)} de finales acertados (pasa con 75 % como mucho); diciendo siempre el más común, ${percent(r.usual)}`,
+    `\nB1: ${pass.B1}. El lector saca ${points(r.b1)} puntos a la mejor estrategia que no lee la isla, «${r.rival}» (pide ${THRESHOLDS.b1} o más, y el margen por encima de 0)`,
+    `B2: ${pass.B2}. ${percent(r.b2)} de las islas gana «${r.plan ?? 'ninguno'}» (pide ${THRESHOLDS.b2} % como mucho)`,
+    `B3: sin umbral. ${percent(r.b3)} de los años, decisión difícil`,
+    `B4: ${pass.B4}. Se adivina el ${percent(r.b4)} por encima del final más común (pide ${THRESHOLDS.b4} % como mucho, y que el lector gane entre el ${THRESHOLDS.b4Wins.join(' y el ')} %). Acierta ${percent(r.hits)}; el más común, ${percent(r.usual)}`,
     `Remontadas: ${percent(r.comebacks)} de ${r.struck} partidas que iban bien al llegar un golpe`,
     '\nDe cada 100 personas, en todas las partidas y en las ganadas:',
     ...r.usage.map(({ task, all, won }) => `${task.padEnd(14)} ${points(all)} · ${points(won)}`),
@@ -117,7 +145,7 @@ export function historyRow(r: Report, date: string, change: string): string {
   const reader = r.bots.find((b) => b.bot === READER)!.rate;
   const used = r.usage.map(({ task, all, won }) => `${task} ${points(all)} / ${points(won)}`).join('<br>');
   const cells = [
-    RULES_VERSION, r.reserved ? 'reservadas' : 'ajuste', date, points(r.b1), `${points(r.b2)} ${r.plan ?? ''}`.trim(),
+    RULES_VERSION, r.reserved ? 'reservadas' : 'ajuste', date, `${points(r.b1)} ${r.rival}`, `${points(r.b2)} ${r.plan ?? ''}`.trim(),
     points(r.b3), points(r.b4), points(r.comebacks), points(reader), used, change.replace(/\|/g, '/'),
   ];
   return `| ${cells.join(' | ')} |`;
